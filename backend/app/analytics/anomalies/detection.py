@@ -11,7 +11,7 @@ scored for every bucket because they do not depend on PSK ingestion.
 """
 
 from collections import defaultdict
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Literal
@@ -238,12 +238,16 @@ def _baseline_indexes(
             snapshots = load_stored_baselines(
                 session, baseline_version=config.baseline.version, at_or_before=day
             )
-        index: SnapshotIndex = defaultdict(dict)
-        for snapshot in snapshots:
-            if snapshot.resolution == resolution:
-                index[(snapshot.dimension, snapshot.slot)][snapshot.metric] = snapshot
-        indexes[day] = dict(index)
+        indexes[day] = snapshot_index(snapshots, resolution)
     return indexes
+
+
+def snapshot_index(snapshots: Iterable[BaselineSnapshot], resolution: Resolution) -> SnapshotIndex:
+    index: SnapshotIndex = defaultdict(dict)
+    for snapshot in snapshots:
+        if snapshot.resolution == resolution:
+            index[(snapshot.dimension, snapshot.slot)][snapshot.metric] = snapshot
+    return dict(index)
 
 
 def _index_rows(grouped: dict[DimensionKey, list[dict[str, Any]]]) -> RowIndex:
