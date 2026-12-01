@@ -1,14 +1,16 @@
-"""Baseline snapshot storage: replace-per-version, plus coverage reads."""
+"""Baseline and anomaly storage: replace-per-version/window, plus coverage reads."""
 
+import uuid
 from collections.abc import Iterator, Sequence
+from datetime import UTC, datetime
 from typing import Any, cast
 
 from sqlalchemy import CursorResult, delete, func, insert, select
 from sqlalchemy.orm import Session
 
 from app.analytics.aggregation.persistence import MAX_BIND_PARAMETERS
-from app.analytics.anomalies.models import BaselineSnapshot
-from app.infrastructure.database.models import AnomalyBaseline
+from app.analytics.anomalies.models import AnomalyCandidate, BaselineSnapshot
+from app.infrastructure.database.models import AnomalyBaseline, AnomalyEvent
 
 CoverageKey = tuple[str, str, str, str]  # dimension_type, resolution, metric, quality
 
@@ -98,3 +100,104 @@ def load_coverage(session: Session, *, baseline_version: str) -> dict[CoverageKe
         )
     )
     return {(d, r, m, q): count for d, r, m, q, count in rows}
+
+
+# Fixed namespace so anomaly IDs are reproducible across machines and reruns.
+ANOMALY_ID_NAMESPACE = uuid.UUID("5f2b7c1e-9a4d-4e3b-8c6f-2d1a0b9e7f35")
+
+
+def anomaly_id(candidate: AnomalyCandidate) -> uuid.UUID:
+    name = "|".join(
+        (
+            candidate.detector_version,
+            candidate.dimension.dimension_type,
+            candidate.dimension.serialize(),
+            candidate.resolution,
+            candidate.bucket_start.astimezone(UTC).isoformat(),
+        )
+    )
+    return uuid.uuid5(ANOMALY_ID_NAMESPACE, name)
+
+
+def _anomaly_row(candidate: AnomalyCandidate) -> dict[str, Any]:
+    return {
+        "id": anomaly_id(candidate),
+        "bucket_start": candidate.bucket_start,
+        "bucket_end": candidate.bucket_end,
+        "resolution": candidate.resolution,
+        "anomaly_type": candidate.anomaly_type.value,
+        "subtype": candidate.subtype,
+        "severity": candidate.severity.value,
+        "score": candidate.score,
+        "dimension_type": candidate.dimension.dimension_type,
+        "dimension_key": candidate.dimension.serialize(),
+        "primary_metric": candidate.primary_metric,
+        "direction": candidate.direction.value,
+        "robust_z": candidate.robust_z,
+        "detector_version": candidate.detector_version,
+        "baseline_version": candidate.baseline_version,
+        "evidence": candidate.evidence,
+    }
+
+
+def replace_anomalies(
+    session: Session,
+    *,
+    detector_version: str,
+    resolution: str,
+    start: datetime,
+    end: datetime,
+    radio_buckets: Sequence[datetime],
+    candidates: Sequence[AnomalyCandidate],
+) -> int:
+    """Make ``candidates`` the stored events for what was actually scored.
+
+    Solar events are replaced across the whole window [start, end). Radio
+    events are replaced only in ``radio_buckets`` (buckets scored with
+    baselines), so a run that lacked baselines never erases events an earlier
+    run stored. Rescoring removes events late data no longer supports instead
+    of leaving them behind. Returns the number of events removed.
+    """
+
+    covered = set(radio_buckets)
+    for candidate in candidates:
+        if candidate.detector_version != detector_version or candidate.resolution != resolution:
+            raise ValueError("Candidates must match the version and resolution being replaced")
+        if not start <= candidate.bucket_start < end:
+            raise ValueError("Candidate bucket outside the replaced window")
+        if candidate.dimension.dimension_type != "solar" and candidate.bucket_start not in covered:
+            raise ValueError("Radio candidate in a bucket that was not scored")
+
+    scope = (
+        AnomalyEvent.detector_version == detector_version,
+        AnomalyEvent.resolution == resolution,
+    )
+    removed = _rowcount(
+        session.execute(
+            delete(AnomalyEvent).where(
+                *scope,
+                AnomalyEvent.dimension_type == "solar",
+                AnomalyEvent.bucket_start >= start,
+                AnomalyEvent.bucket_start < end,
+            )
+        )
+    )
+    if covered:
+        removed += _rowcount(
+            session.execute(
+                delete(AnomalyEvent).where(
+                    *scope,
+                    AnomalyEvent.dimension_type != "solar",
+                    AnomalyEvent.bucket_start.in_(sorted(covered)),
+                )
+            )
+        )
+    rows = [_anomaly_row(candidate) for candidate in candidates]
+    if rows:
+        for chunk in _chunks(rows):
+            session.execute(insert(AnomalyEvent), chunk)
+    return removed
+
+
+def _rowcount(result: object) -> int:
+    return cast(CursorResult[Any], result).rowcount

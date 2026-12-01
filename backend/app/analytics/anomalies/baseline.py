@@ -70,22 +70,36 @@ def build_metric_series(
     stay absent, so an outage never looks like a quiet band.
     """
 
-    by_bucket: dict[datetime, float | None] = {}
-    for row in rows:
-        raw = row[spec.name]
-        usable = raw is not None
-        if usable and spec.sample_count_column is not None:
-            usable = (row[spec.sample_count_column] or 0) >= spec.min_samples_per_bucket
-        by_bucket[row["bucket_start"]] = (
-            to_model_space(float(raw), spec) if usable and raw is not None else None
-        )
+    by_bucket: dict[datetime, float | None] = {
+        row["bucket_start"]: model_value(row, spec) for row in rows
+    }
 
     if spec.zero_fill:
-        zero = to_model_space(0.0, spec)
         for bucket in active_buckets:
-            by_bucket.setdefault(bucket, zero)
+            if bucket not in by_bucket:
+                by_bucket[bucket] = model_value(None, spec)
 
     return [RollupValue(bucket, by_bucket[bucket]) for bucket in sorted(by_bucket)]
+
+
+def model_value(row: Mapping[str, Any] | None, spec: MetricSpec) -> float | None:
+    """One bucket's metric in model space.
+
+    ``row`` is ``None`` when the dimension has no rollup in a bucket where
+    ingestion was running: zero for count metrics, missing otherwise.
+    """
+
+    if row is None:
+        return to_model_space(0.0, spec) if spec.zero_fill else None
+    raw = row[spec.name]
+    if raw is None:
+        return None
+    if (
+        spec.sample_count_column is not None
+        and (row[spec.sample_count_column] or 0) < spec.min_samples_per_bucket
+    ):
+        return None
+    return to_model_space(float(raw), spec)
 
 
 def compute_snapshot(
