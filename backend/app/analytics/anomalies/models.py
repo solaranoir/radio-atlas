@@ -7,13 +7,13 @@ robust Z-score is computed in; ``expected_value`` is the center converted back
 to natural units for display.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
-from typing import Literal
+from typing import Any, Literal
 
 Resolution = Literal["hour", "day"]
-DimensionType = Literal["band", "station"]
+DimensionType = Literal["band", "station", "solar"]
 
 
 class BaselineMethod(StrEnum):
@@ -52,7 +52,22 @@ class DimensionKey:
 
         if self.dimension_type == "band":
             return f"band={self.primary}|mode={self.secondary}"
+        if self.dimension_type == "solar":
+            return f"observation_type={self.primary}"
         return f"callsign={self.primary}|direction={self.secondary}"
+
+    @classmethod
+    def parse(cls, dimension_type: str, key: str) -> "DimensionKey":
+        """Inverse of ``serialize``."""
+
+        parts = dict(part.split("=", 1) for part in key.split("|"))
+        if dimension_type == "band":
+            return cls.band(parts["band"], parts["mode"])
+        if dimension_type == "station":
+            return cls.station(parts["callsign"], parts["direction"])
+        if dimension_type == "solar":
+            return cls.solar(parts["observation_type"])
+        raise ValueError(f"Unknown dimension type: {dimension_type}")
 
     @classmethod
     def band(cls, band: str, mode: str) -> "DimensionKey":
@@ -61,6 +76,10 @@ class DimensionKey:
     @classmethod
     def station(cls, callsign: str, direction: str) -> "DimensionKey":
         return cls("station", callsign, direction)
+
+    @classmethod
+    def solar(cls, observation_type: str) -> "DimensionKey":
+        return cls("solar", observation_type, "")
 
 
 @dataclass(frozen=True)
@@ -100,3 +119,90 @@ class BaselineSnapshot:
     @property
     def is_usable(self) -> bool:
         return self.quality in (BaselineQuality.SUFFICIENT, BaselineQuality.DEGENERATE)
+
+
+class Direction(StrEnum):
+    HIGH = "high"
+    LOW = "low"
+
+
+class AnomalyType(StrEnum):
+    PROPAGATION = "propagation"
+    STATION = "station"
+    SOLAR = "solar"
+
+
+class Severity(StrEnum):
+    INFO = "info"
+    MINOR = "minor"
+    MAJOR = "major"
+    CRITICAL = "critical"
+
+    @property
+    def rank(self) -> int:
+        return list(Severity).index(self)
+
+
+@dataclass(frozen=True)
+class SignalEvidence:
+    """One metric's departure from its baseline (Anomaly_Detection.md 6.4)."""
+
+    metric: str
+    actual_value: float
+    expected_value: float
+    robust_z: float
+    # min(|z|, cap) / cap: bounded so one metric cannot dominate the score.
+    magnitude: float
+    direction: Direction
+    weight: float
+    baseline_quality: str
+    baseline_method: str
+    center: float
+    scale: float
+    sample_count: int
+
+    def to_json(self) -> dict[str, Any]:
+        return {
+            "metric": self.metric,
+            "actual_value": self.actual_value,
+            "expected_value": self.expected_value,
+            "robust_z": round(self.robust_z, 4),
+            "magnitude": round(self.magnitude, 4),
+            "direction": self.direction.value,
+            "weight": self.weight,
+            "baseline_quality": self.baseline_quality,
+            "baseline_method": self.baseline_method,
+            "center": self.center,
+            "scale": self.scale,
+            "sample_count": self.sample_count,
+        }
+
+
+@dataclass(frozen=True)
+class SolarContext:
+    """Geomagnetic conditions aligned with a bucket: correlation, never cause."""
+
+    kp_max: float
+    storm_level: str | None  # "G1".."G5" when Kp >= 5
+
+    def to_json(self) -> dict[str, Any]:
+        return {"kp_max": self.kp_max, "storm_level": self.storm_level}
+
+
+@dataclass(frozen=True)
+class AnomalyCandidate:
+    dimension: DimensionKey
+    resolution: Resolution
+    bucket_start: datetime
+    bucket_end: datetime
+    anomaly_type: AnomalyType
+    severity: Severity
+    score: float
+    primary_metric: str
+    direction: Direction
+    robust_z: float | None
+    detector_version: str
+    baseline_version: str
+    # "mixed" when a radio departure coincides with a geomagnetic storm.
+    subtype: str | None = None
+    evidence: dict[str, Any] = field(default_factory=dict)

@@ -125,3 +125,88 @@ DEFAULT_BASELINE_CONFIG = BaselineConfig(
     ),
     station_limit=500,
 )
+
+
+@dataclass(frozen=True)
+class SeverityBand:
+    severity: str
+    min_score: float
+    # Signals (|z| >= signal_z, same direction as the primary) required.
+    min_agreeing_signals: int = 1
+
+
+@dataclass(frozen=True)
+class ScoringConfig:
+    """Composite scoring, severity and gating (Anomaly_Detection.md 6.5, 7, 11).
+
+    Every number here is provisional until the historical calibration run
+    (section 8.4); the version fingerprint keeps scored events traceable to
+    the exact values used.
+    """
+
+    label: str
+    baseline: BaselineConfig
+    z_cap: float
+    # A metric is a "signal" when |robust z| reaches this; an event needs one.
+    signal_z: float
+    # Metric weights in the composite; metrics not listed are not scored.
+    band_weights: tuple[tuple[str, float], ...]
+    station_weights: tuple[tuple[str, float], ...]
+    # Ascending; the highest band whose score and agreement are met wins.
+    severity_bands: tuple[SeverityBand, ...]
+    # Lowest severity stored per dimension type; quieter candidates are dropped.
+    persist_min_severity: tuple[tuple[str, str], ...]
+    # Suppress "low" radio anomalies when total band activity in the bucket is
+    # below this fraction of its expected total: likely an ingestion problem.
+    ingestion_health_min_ratio: float
+    # Kp at or above each value maps to NOAA G-scale storm levels G1..G5.
+    kp_storm_levels: tuple[tuple[float, str], ...]
+    # Solar anomaly severity by storm level.
+    storm_severity: tuple[tuple[str, str], ...]
+
+    def weights_for(self, dimension_type: str) -> dict[str, float]:
+        weights = self.band_weights if dimension_type == "band" else self.station_weights
+        return dict(weights)
+
+    def fingerprint(self) -> str:
+        payload = json.dumps(asdict(self), sort_keys=True, default=_encode)
+        return hashlib.sha256(payload.encode()).hexdigest()[:10]
+
+    @property
+    def version(self) -> str:
+        return f"{self.label}.{self.fingerprint()}"
+
+
+DEFAULT_SCORING_CONFIG = ScoringConfig(
+    label="composite-v1",
+    baseline=DEFAULT_BASELINE_CONFIG,
+    z_cap=6.0,
+    signal_z=3.0,
+    band_weights=(
+        ("observation_count", 1.0),
+        ("unique_sender_count", 0.75),
+        ("unique_receiver_count", 0.75),
+        ("snr_avg_db", 0.5),
+    ),
+    station_weights=(
+        ("observation_count", 1.0),
+        ("unique_counterparty_count", 0.75),
+        ("snr_avg_db", 0.5),
+    ),
+    severity_bands=(
+        SeverityBand("info", 0.35),
+        SeverityBand("minor", 0.5),
+        SeverityBand("major", 0.65, min_agreeing_signals=2),
+        SeverityBand("critical", 0.85, min_agreeing_signals=3),
+    ),
+    persist_min_severity=(("band", "info"), ("station", "minor"), ("solar", "minor")),
+    ingestion_health_min_ratio=0.25,
+    kp_storm_levels=((5.0, "G1"), (6.0, "G2"), (7.0, "G3"), (8.0, "G4"), (9.0, "G5")),
+    storm_severity=(
+        ("G1", "minor"),
+        ("G2", "minor"),
+        ("G3", "major"),
+        ("G4", "critical"),
+        ("G5", "critical"),
+    ),
+)

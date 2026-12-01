@@ -1,3 +1,4 @@
+import uuid
 from datetime import datetime
 from typing import Any
 
@@ -13,6 +14,7 @@ from sqlalchemy import (
     SmallInteger,
     String,
     UniqueConstraint,
+    Uuid,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -764,4 +766,50 @@ class AnomalyBaseline(Base):
             "slot",
             name="uq_anomaly_baselines_snapshot",
         ),
+    )
+
+
+class AnomalyEvent(Base):
+    """A detected anomaly and the evidence snapshot that explains it (Story 5.3).
+
+    ``id`` is a UUIDv5 of (detector_version, dimension, resolution, bucket), so
+    rescoring the same window reproduces the same IDs. One event per
+    dimension and bucket: if late data changes the primary metric, the event
+    is replaced rather than duplicated.
+    """
+
+    __tablename__ = "anomalies"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    bucket_start: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    bucket_end: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    resolution: Mapped[str] = mapped_column(String(8), nullable=False)
+    anomaly_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    subtype: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    severity: Mapped[str] = mapped_column(String(16), nullable=False)
+    score: Mapped[float] = mapped_column(Double, nullable=False)
+    dimension_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    dimension_key: Mapped[str] = mapped_column(String(128), nullable=False)
+    primary_metric: Mapped[str] = mapped_column(String(64), nullable=False)
+    direction: Mapped[str] = mapped_column(String(8), nullable=False)
+    robust_z: Mapped[float | None] = mapped_column(Double, nullable=True)
+    detector_version: Mapped[str] = mapped_column(String(64), nullable=False)
+    baseline_version: Mapped[str] = mapped_column(String(64), nullable=False)
+    evidence: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "detector_version",
+            "dimension_type",
+            "dimension_key",
+            "resolution",
+            "bucket_start",
+            name="uq_anomalies_event",
+        ),
+        Index("ix_anomalies_bucket_start", "bucket_start"),
     )

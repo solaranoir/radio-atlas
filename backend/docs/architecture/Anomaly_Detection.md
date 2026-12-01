@@ -580,6 +580,9 @@ versioning, bounded storage and how to run it.
 
 ## Story 5.3: Implement anomaly scoring
 
+Status: **implemented with provisional thresholds.** See `Anomaly_Scoring.md`.
+Calibration against real data is still pending (section 8.4).
+
 - Implement per-metric SignalEvidence and bounded composite scoring.
 
 - Implement type classification and configurable severity thresholds.

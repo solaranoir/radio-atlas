@@ -23,6 +23,9 @@ class Settings(BaseSettings):
     radio_atlas_aggregation_enabled: bool = False
     # Refresh anomaly baselines after each daily rollup run (Story 5.2).
     radio_atlas_baselines_enabled: bool = False
+    # Score and store anomalies after hourly/daily rollups (Story 5.3). Needs
+    # stored baselines, so enable together with RADIO_ATLAS_BASELINES_ENABLED.
+    radio_atlas_anomalies_enabled: bool = False
 
     @field_validator("radio_atlas_database_url", mode="before")
     @classmethod

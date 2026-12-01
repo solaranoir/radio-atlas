@@ -9,7 +9,7 @@ from app.analytics.aggregation.jobs import (
     run_hourly_incremental_refresh,
 )
 from app.analytics.aggregation.scheduler import run_aggregation_schedules
-from app.analytics.anomalies.runtime import run_baseline_refresh
+from app.analytics.anomalies.runtime import run_anomaly_scoring, run_baseline_refresh
 from app.config import get_settings
 from app.infrastructure.database.session import create_session
 from app.logging.logger import get_logger
@@ -54,12 +54,19 @@ async def run_hourly_job() -> None:
     # Aggregation is blocking SQL that can run for minutes on busy hours; keep
     # it off the event loop so MQTT intake is not starved meanwhile.
     await asyncio.to_thread(_run_refresh, _hourly, job_name="hourly")
+    if get_settings().radio_atlas_anomalies_enabled:
+        await asyncio.to_thread(run_anomaly_scoring, "hour")
 
 
 async def run_daily_job() -> None:
     await asyncio.to_thread(_run_refresh, _daily, job_name="daily")
-    # Baselines read the daily rollups just refreshed, so they run second.
-    if get_settings().radio_atlas_baselines_enabled:
+    settings = get_settings()
+    # Score yesterday before refreshing baselines: the stored set is then
+    # still as of yesterday or earlier, so yesterday is never in its own cohort.
+    if settings.radio_atlas_anomalies_enabled:
+        await asyncio.to_thread(run_anomaly_scoring, "day")
+    # Baselines read the daily rollups just refreshed.
+    if settings.radio_atlas_baselines_enabled:
         await asyncio.to_thread(run_baseline_refresh)
 
 

@@ -4,9 +4,10 @@ from unittest.mock import MagicMock, patch
 import pytest
 from sqlalchemy.orm import Session
 
-from app.analytics.aggregation.runtime import run_daily_job
+from app.analytics.aggregation.runtime import run_daily_job, run_hourly_job
 from app.analytics.anomalies.baselines_cli import format_coverage, main
-from app.analytics.anomalies.runtime import run_baseline_refresh
+from app.analytics.anomalies.models import Resolution
+from app.analytics.anomalies.runtime import run_anomaly_scoring, run_baseline_refresh
 from app.analytics.anomalies.service import BaselineRefreshResult
 
 
@@ -55,15 +56,82 @@ def test_refresh_failure_is_logged_not_raised() -> None:
 @pytest.mark.asyncio
 @pytest.mark.parametrize("enabled", [True, False])
 async def test_daily_job_refreshes_baselines_only_when_enabled(enabled: bool) -> None:
-    settings = MagicMock(radio_atlas_baselines_enabled=enabled)
+    settings = MagicMock(radio_atlas_baselines_enabled=enabled, radio_atlas_anomalies_enabled=False)
     with (
         patch("app.analytics.aggregation.runtime._run_refresh"),
         patch("app.analytics.aggregation.runtime.get_settings", return_value=settings),
         patch("app.analytics.aggregation.runtime.run_baseline_refresh") as refresh,
+        patch("app.analytics.aggregation.runtime.run_anomaly_scoring") as scoring,
     ):
         await run_daily_job()
 
     assert refresh.called is enabled
+    scoring.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_daily_job_scores_yesterday_before_refreshing_baselines() -> None:
+    settings = MagicMock(radio_atlas_baselines_enabled=True, radio_atlas_anomalies_enabled=True)
+    calls = MagicMock()
+    with (
+        patch("app.analytics.aggregation.runtime._run_refresh"),
+        patch("app.analytics.aggregation.runtime.get_settings", return_value=settings),
+        patch("app.analytics.aggregation.runtime.run_baseline_refresh", calls.refresh),
+        patch("app.analytics.aggregation.runtime.run_anomaly_scoring", calls.score),
+    ):
+        await run_daily_job()
+
+    assert [c[0] for c in calls.mock_calls] == ["score", "refresh"]
+    calls.score.assert_called_once_with("day")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("enabled", [True, False])
+async def test_hourly_job_scores_only_when_enabled(enabled: bool) -> None:
+    settings = MagicMock(radio_atlas_anomalies_enabled=enabled)
+    with (
+        patch("app.analytics.aggregation.runtime._run_refresh"),
+        patch("app.analytics.aggregation.runtime.get_settings", return_value=settings),
+        patch("app.analytics.aggregation.runtime.run_anomaly_scoring") as scoring,
+    ):
+        await run_hourly_job()
+
+    assert scoring.called is enabled
+    if enabled:
+        scoring.assert_called_once_with("hour")
+
+
+@pytest.mark.parametrize(
+    ("resolution", "start", "end"),
+    [
+        ("hour", datetime(2026, 11, 20, 14, tzinfo=UTC), datetime(2026, 11, 20, 17, tzinfo=UTC)),
+        ("day", datetime(2026, 11, 19, tzinfo=UTC), datetime(2026, 11, 20, tzinfo=UTC)),
+    ],
+)
+def test_scoring_windows(resolution: Resolution, start: datetime, end: datetime) -> None:
+    session = MagicMock(spec=Session)
+    result = MagicMock(missing_baselines=False, candidates=(), persisted=0, replaced=0)
+    with patch("app.analytics.anomalies.runtime.refresh_anomalies", return_value=result) as refresh:
+        run_anomaly_scoring(
+            resolution,
+            now=datetime(2026, 11, 20, 17, 25, tzinfo=UTC),
+            session_factory=_factory(session),
+        )
+
+    assert refresh.call_args.kwargs["start"] == start
+    assert refresh.call_args.kwargs["end"] == end
+    session.commit.assert_called_once_with()
+
+
+def test_scoring_failure_is_logged_not_raised() -> None:
+    session = MagicMock(spec=Session)
+    with patch(
+        "app.analytics.anomalies.runtime.refresh_anomalies", side_effect=RuntimeError("boom")
+    ):
+        run_anomaly_scoring("hour", session_factory=_factory(session))
+
+    session.rollback.assert_called_once_with()
+    session.commit.assert_not_called()
 
 
 def test_cli_dry_run_does_not_write(capsys: pytest.CaptureFixture[str]) -> None:

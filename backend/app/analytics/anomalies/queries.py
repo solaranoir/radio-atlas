@@ -8,12 +8,20 @@ from typing import Any
 from sqlalchemy import func, select, tuple_
 from sqlalchemy.orm import Session
 
-from app.analytics.anomalies.models import DimensionKey, Resolution
+from app.analytics.anomalies.models import (
+    BaselineMethod,
+    BaselineQuality,
+    BaselineSnapshot,
+    DimensionKey,
+    Resolution,
+)
 from app.infrastructure.database.models import (
     AnalyticsBandDaily,
     AnalyticsBandHourly,
     AnalyticsStationDaily,
     AnalyticsStationHourly,
+    AnomalyBaseline,
+    SolarCondition,
 )
 
 RollupRows = dict[DimensionKey, list[dict[str, Any]]]
@@ -150,3 +158,75 @@ def load_station_rollups(
     for row in rows.mappings():
         grouped[DimensionKey.station(row["callsign"], row["direction"])].append(dict(row))
     return grouped
+
+
+def load_stored_baselines(
+    session: Session,
+    *,
+    baseline_version: str,
+    at_or_before: datetime,
+) -> list[BaselineSnapshot]:
+    """The newest stored snapshot set with ``as_of <= at_or_before``.
+
+    The worker refreshes baselines once a day at an arbitrary hour, so early
+    in a UTC day the stored set may be as of yesterday. That is still causal
+    (it only uses earlier data); evidence records which ``as_of`` was used.
+    """
+
+    as_of = session.execute(
+        select(func.max(AnomalyBaseline.as_of)).where(
+            AnomalyBaseline.baseline_version == baseline_version,
+            AnomalyBaseline.as_of <= at_or_before,
+        )
+    ).scalar_one_or_none()
+    if as_of is None:
+        return []
+    rows = session.execute(
+        select(AnomalyBaseline).where(
+            AnomalyBaseline.baseline_version == baseline_version,
+            AnomalyBaseline.as_of == as_of,
+        )
+    ).scalars()
+    return [_snapshot_from_row(row) for row in rows]
+
+
+def _snapshot_from_row(row: AnomalyBaseline) -> BaselineSnapshot:
+    return BaselineSnapshot(
+        dimension=DimensionKey.parse(row.dimension_type, row.dimension_key),
+        metric=row.metric,
+        resolution="hour" if row.resolution == "hour" else "day",
+        slot=row.slot,
+        as_of=row.as_of,
+        method=BaselineMethod(row.method),
+        quality=BaselineQuality(row.quality),
+        sample_count=row.sample_count,
+        transform=row.transform,
+        center=row.center,
+        scale=row.scale,
+        mad=row.mad,
+        expected_value=row.expected_value,
+        cohort_start=row.cohort_start,
+        cohort_end=row.cohort_end,
+        baseline_version=row.baseline_version,
+    )
+
+
+def load_kp_readings(
+    session: Session,
+    *,
+    start: datetime,
+    end: datetime,
+) -> list[tuple[datetime, float]]:
+    """Kp readings with ``observed_at`` in [start, end), oldest first."""
+
+    rows = session.execute(
+        select(SolarCondition.observed_at, SolarCondition.value)
+        .where(
+            SolarCondition.observation_type == "kp_index",
+            SolarCondition.observed_at >= start,
+            SolarCondition.observed_at < end,
+            SolarCondition.value.is_not(None),
+        )
+        .order_by(SolarCondition.observed_at)
+    )
+    return [(observed_at, float(value)) for observed_at, value in rows]
