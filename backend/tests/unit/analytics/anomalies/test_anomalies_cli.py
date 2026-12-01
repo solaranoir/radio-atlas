@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -83,3 +84,31 @@ def test_write_backfills_and_commits() -> None:
 def test_rejects_empty_window() -> None:
     with pytest.raises(SystemExit):
         main(["--start", "2026-11-03", "--end", "2026-11-03"])
+
+
+def test_known_events_report(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
+    events_csv = tmp_path / "events.csv"
+    events_csv.write_text(
+        "start,end,label,band\n2026-11-01T05:00:00Z,2026-11-01T06:00:00Z,opening,10m\n"
+    )
+    session = MagicMock(spec=Session)
+    with (
+        patch("app.analytics.anomalies.anomalies_cli.create_session", _factory(session)),
+        patch("app.analytics.anomalies.anomalies_cli.score_window", return_value=_result()),
+        patch(
+            "app.analytics.anomalies.anomalies_cli.load_kp_readings",
+            return_value=[(START, 7.0), (START + timedelta(hours=1), 3.0)],
+        ),
+    ):
+        code = main(
+            [
+                "--start", "2026-11-01", "--end", "2026-11-03",
+                "--events-csv", str(events_csv), "--kp-events",
+            ]
+        )  # fmt: skip
+
+    out = capsys.readouterr().out
+    assert code == 0
+    # The solar candidate is not a radio detection, so neither event is detected.
+    assert "Known events: 2; recall 0%" in out
+    assert "| opening |" in out and "| kp>=5 |" in out

@@ -8,17 +8,32 @@ reproducible and never use future data. Dry run by default (read-only):
 Store the events (backfill), replacing any earlier ones in the window:
 
     python -m app.analytics.anomalies.anomalies_cli --start 2026-11-01 --end 2026-11-20 --write
+
+Check against known events (Story 5.5): recall, and radio events outside any
+known event per day. ``--kp-events`` adds Kp >= 5 windows as all-band events:
+
+    python -m app.analytics.anomalies.anomalies_cli --start ... --end ... \
+        --events-csv known_events.csv --kp-events
 """
 
 import argparse
 from collections import Counter
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from pathlib import Path
 
 from app.analytics.aggregation.jobs import floor_to_day
 from app.analytics.anomalies.config import DEFAULT_SCORING_CONFIG
 from app.analytics.anomalies.detection import DetectionResult, refresh_anomalies, score_window
+from app.analytics.anomalies.evaluation.models import KnownEvent
+from app.analytics.anomalies.evaluation.pipeline import DetectionSummary, summarize
+from app.analytics.anomalies.evaluation.sources import (
+    KP_STORM_THRESHOLD,
+    kp_storm_events,
+    load_events_csv,
+)
 from app.analytics.anomalies.models import AnomalyCandidate, Resolution
+from app.analytics.anomalies.queries import load_kp_readings
 from app.analytics.anomalies.robust import median_of
 from app.analytics.anomalies.scoring import meets_persist_threshold
 from app.infrastructure.database.session import create_session
@@ -60,6 +75,29 @@ def format_report(result: DetectionResult, *, persisted_only: bool) -> str:
     return "\n".join(lines)
 
 
+def format_known_events(summary: DetectionSummary) -> str:
+    recall = summary.recall
+    lines = [
+        "",
+        f"Known events: {len(summary.matches)}; recall "
+        + ("n/a" if recall is None else f"{recall:.0%}")
+        + f"; radio events outside known events: {len(summary.false_positives)} "
+        f"({summary.false_positives_per_day:.2f}/day over {summary.scored_days} days)",
+        "",
+        "| Event | Start | End | Band | Detected | Max severity |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for match in summary.matches:
+        event = match.event
+        worst = max((c.severity for c in match.candidates), key=lambda s: s.rank, default=None)
+        lines.append(
+            f"| {event.label} | {event.start.isoformat()} | {event.end.isoformat()} "
+            f"| {event.band or 'all'} | {'yes' if match.detected else 'no'} "
+            f"| {worst.value if worst else '-'} |"
+        )
+    return "\n".join(lines)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--start", type=_parse_day, required=True, help="UTC day, inclusive")
@@ -70,6 +108,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--all-candidates",
         action="store_true",
         help="report every candidate, not only those meeting the storage threshold",
+    )
+    parser.add_argument(
+        "--events-csv",
+        type=Path,
+        help="known events to check against (columns: start, end, label, optional band)",
+    )
+    parser.add_argument(
+        "--kp-events",
+        action="store_true",
+        help=f"add Kp >= {KP_STORM_THRESHOLD:g} windows from solar_conditions as known events",
     )
     args = parser.parse_args(argv)
     if args.end <= args.start:
@@ -94,9 +142,25 @@ def main(argv: Sequence[str] | None = None) -> int:
                 end=args.end,
                 baseline_source="computed",
             )
+        events: list[KnownEvent] = []
+        if args.events_csv is not None:
+            events.extend(load_events_csv(args.events_csv))
+        if args.kp_events:
+            readings = load_kp_readings(session, start=args.start, end=args.end)
+            events.extend(
+                kp_storm_events(at for at, value in readings if value >= KP_STORM_THRESHOLD)
+            )
 
     print(f"Detector {DEFAULT_SCORING_CONFIG.version}" + (" (stored)" if args.write else ""))
     print(format_report(result, persisted_only=not args.all_candidates))
+    if args.events_csv is not None or args.kp_events:
+        summary = summarize(
+            result.candidates,
+            events,
+            scored_buckets=result.radio_buckets,
+            persisted_only=not args.all_candidates,
+        )
+        print(format_known_events(summary))
     return 0
 
 
