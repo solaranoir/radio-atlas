@@ -143,10 +143,8 @@ rate before this is enabled in production.
 
 ## Not in this story
 
-- An API endpoint and timeline markers. The timeline marker contract
-  (`Timeline_Data_Model.md`) maps these events in a later story.
-- Linking events to source spots (Story 5.4). Raw spots only exist within the
-  retention window, so the evidence is self-contained.
+- The API and links to source observations are in Story 5.4
+  (`backend/docs/api/Anomaly_API.md`). Timeline and globe markers are Story 6.2.
 - Persistence across consecutive buckets as a severity booster. This is deferred until
   calibration shows whether one-bucket noise is a problem.
 - Checking whether a station event is just its band being unusual. Station rollups are
