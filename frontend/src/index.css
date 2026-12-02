@@ -586,3 +586,8 @@ select:focus-visible,
             "bottom";
     }
 }
+
+.activity-panel__mode {
+  margin: 0 0 0.5rem;
+  font-size: 0.8rem;
+}

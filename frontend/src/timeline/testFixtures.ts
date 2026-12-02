@@ -1,7 +1,10 @@
+import type { RadioObservation } from "../api/observations";
 import type { ReplaySession } from "../api/replay";
 import type { TimelineResponse } from "../api/timeline";
 export class ReplaySocketFixture {
     static instances: ReplaySocketFixture[] = [];
+    /** Set false to simulate a server that refuses connections. */
+    static autoOpen = true;
     onopen: (() => void) | null = null;
     onmessage: ((event: {
         data: string;
@@ -10,7 +13,7 @@ export class ReplaySocketFixture {
     onerror: (() => void) | null = null;
     constructor() {
         ReplaySocketFixture.instances.push(this);
-        queueMicrotask(() => this.onopen?.());
+        queueMicrotask(() => { if (ReplaySocketFixture.autoOpen) this.onopen?.(); });
     }
     close() { this.onclose?.(); }
 }
@@ -28,3 +31,10 @@ export const replayFixture: ReplaySession = {
     position: "2026-01-01T00:00:00Z", state: "paused", speed: 1,
     created_at: "2026-01-02T00:00:00Z", updated_at: "2026-01-02T00:00:00Z",
 };
+export function observationFixture(id: number, observedAt: string): RadioObservation {
+    return {
+        id, provider_id: 1, sequence_number: id, sender_callsign: "K1ABC", receiver_callsign: "G4XYZ",
+        sender_grid: "FN42", receiver_grid: "IO91", frequency_hz: 14074000, band: "20m", mode: "FT8",
+        snr_db: -12, observed_at: observedAt, transmitted_at: null,
+    };
+}

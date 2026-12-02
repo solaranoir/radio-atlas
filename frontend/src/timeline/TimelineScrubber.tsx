@@ -3,9 +3,14 @@ import { createPortal } from "react-dom";
 import { formatTimelineTime, formatWindowDuration } from "./presentation";
 import { positionAt, positionFraction, SLIDER_STEPS, timestampMicroseconds, zoomRange } from "./time";
 import { useTimeline } from "./useTimeline";
+import { trailingWindow } from "../replay/replayBuffer";
+import { useReplayStore } from "../replay/replayStore";
 import "./timeline.css";
 export function TimelineScrubber() {
     const timeline = useTimeline();
+    const replayLoading = useReplayStore((state) => state.loading);
+    const replayError = useReplayStore((state) => state.error);
+    const replayCount = useReplayStore((state) => state.observations.length);
     const [expanded, setExpanded] = useState(false);
     const dialog = useRef<HTMLDialogElement | null>(null);
     const expandButton = useRef<HTMLButtonElement | null>(null);
@@ -103,8 +108,12 @@ export function TimelineScrubber() {
                     <p id={descriptionId} className="timeline__guidance">Drag the slider or use arrow keys to choose when replay starts. Home selects the beginning; End selects the end. Then press Play to advance the timeline.</p>
                     <p role="status" aria-live="polite">{timeline.seeking ? "Setting replay time…" : timeline.replay ? `${timeline.replay.state === "playing" ? "Playing" : "Replay time set to"} ${formatTimelineTime(timeline.replay.position)} UTC${timeline.replay.state === "completed" ? " · end of history" : ""}` : "Choose a time to enable Play."}</p>
                     {timeline.seekError && <p role="alert">{timeline.seekError} <button className="secondary-button" type="button" onClick={() => timeline.seek(position)}>Retry seek</button></p>}
-                    {timeline.replay && !timeline.streamConnected && <p role="status">Connecting replay… Play will be available when connected.</p>}
-                    <p className="timeline__notice">Play advances the timeline clock. The globe still shows live activity; historical globe playback is not connected yet.</p>
+                    {timeline.replay && !timeline.streamConnected && <p role="status">{timeline.replay.state === "playing" ? "Buffering: reconnecting to replay…" : "Connecting replay… Play will be available when connected."}</p>}
+                    {timeline.replay ? (<div className="timeline__notice timeline__replay-view">
+                            <p>{replayLoading ? "Loading reports before the selected time…" : `The globe is showing ${replayCount.toLocaleString()} report${replayCount === 1 ? "" : "s"} from the ${formatWindowDuration(trailingWindow(timeline.replay.position, timeline.replay.speed))} before the replay time.`}</p>
+                            {replayError && <p role="alert">{replayError}</p>}
+                            <button className="secondary-button" type="button" disabled={timeline.seeking || timeline.controlling} onClick={timeline.goLive}>Return to live</button>
+                        </div>) : <p className="timeline__notice">The globe shows live activity. Choose a replay time to show historical reports on the globe.</p>}
                     <section className="timeline__events" aria-label="Busy periods">
                         <h3>Busy periods</h3><p>Select a period to set the replay time.</p>
                         {data.events.length ? <ul>{data.events.map((event) => <li key={`${event.source}:${event.id}`}><button className="secondary-button" type="button" onClick={() => chooseMarker(event.start_time)}><strong>{formatTimelineTime(event.start_time)} UTC</strong><span>{event.label}{event.observation_count !== null ? ` · ${event.observation_count.toLocaleString()} reports` : ""}</span></button></li>)}</ul> : <p>No unusually busy periods in this time range.</p>}

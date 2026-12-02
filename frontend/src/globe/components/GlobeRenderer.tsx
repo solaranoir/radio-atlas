@@ -1,4 +1,7 @@
 import { useMemo, useRef } from "react";
+import { globeSource } from "../../replay/globeSource";
+import { useReplayStore } from "../../replay/replayStore";
+import { formatTimelineTime } from "../../timeline/presentation";
 import { TimelineScrubber } from "../../timeline/TimelineScrubber";
 
 import { filterObservations } from "../filters/filterObservations";
@@ -94,11 +97,27 @@ export function GlobeRenderer() {
         }
     };
 
-    const { observations } = useObservations();
+    const { observations: liveObservations } = useObservations();
+
+    // During replay the timeline fills this buffer from replay frames.
+    const replayMode = useReplayStore((state) => state.mode);
+    const replayPosition = useReplayStore((state) => state.position);
+    const replayObservations = useReplayStore((state) => state.observations);
+
+    // During replay the time-range filter counts back from the replay time.
+    const { observations, now } = useMemo(
+        () =>
+            globeSource(liveObservations, {
+                mode: replayMode,
+                position: replayPosition,
+                observations: replayObservations,
+            }),
+        [liveObservations, replayMode, replayPosition, replayObservations],
+    );
 
     const filteredObservations = useMemo(
-        () => filterObservations(observations, filters),
-        [observations, filters],
+        () => filterObservations(observations, filters, now),
+        [observations, filters, now],
     );
 
     const anomalies = useAnomalies(filteredObservations);
@@ -198,6 +217,12 @@ export function GlobeRenderer() {
                 <TimelineScrubber />
                 <div className="activity-panel">
                     <h2>Activity</h2>
+
+                    <p className="activity-panel__mode" role="status">
+                        {replayMode === "replay" && replayPosition
+                            ? `Replay · ${formatTimelineTime(replayPosition)} UTC`
+                            : "Live"}
+                    </p>
 
                     <div className="activity-panel__stats">
                         <span>

@@ -263,3 +263,9 @@
     line-height: 1.5;
     color: #b4c6d8;
 }
+
+.timeline__replay-view {
+    display: grid;
+    gap: 0.5rem;
+    justify-items: start;
+}
