@@ -2,6 +2,8 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createReplaySession, updateReplaySession, seekReplaySession } from "../api/replay";
+import { fetchAnomalies } from "../api/anomalies";
+import { anomalyFixture, stationAnomaly } from "../anomalies/testFixtures";
 import { fetchObservationWindow } from "../api/observations";
 import { fetchTimeline } from "../api/timeline";
 import { useReplayStore } from "../replay/replayStore";
@@ -9,6 +11,7 @@ import { TimelineScrubber } from "./TimelineScrubber";
 import { observationFixture, ReplaySocketFixture, replayFixture, timelineFixture } from "./testFixtures";
 vi.mock("../api/timeline", () => ({ fetchTimeline: vi.fn() }));
 vi.mock("../api/observations", () => ({ fetchObservationWindow: vi.fn() }));
+vi.mock("../api/anomalies", async (original) => ({ ...await original<typeof import("../api/anomalies")>(), fetchAnomalies: vi.fn() }));
 vi.mock("../api/replay", async (original) => {
     const actual = await original<typeof import("../api/replay")>();
     return { ...actual, createReplaySession: vi.fn(), seekReplaySession: vi.fn(), updateReplaySession: vi.fn() };
@@ -22,6 +25,7 @@ beforeEach(() => {
     vi.useFakeTimers();
     vi.mocked(fetchTimeline).mockResolvedValue(timelineFixture);
     vi.mocked(fetchObservationWindow).mockResolvedValue([]);
+    vi.mocked(fetchAnomalies).mockResolvedValue([]);
     vi.mocked(createReplaySession).mockResolvedValue(replayFixture);
     vi.mocked(seekReplaySession).mockImplementation(async (_, position) => ({ ...replayFixture, position }));
 });
@@ -127,6 +131,51 @@ describe("timeline scrubber", () => {
         await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Play" })); });
         act(() => ReplaySocketFixture.instances[0].close());
         expect(screen.getByText("Buffering: reconnecting to replay…")).toBeTruthy();
+    });
+    it("marks anomalies by bucket and opens details that can start replay", async () => {
+        const opening = anomalyFixture({ id: "o", bucket_start: "2026-01-01T01:00:00Z", bucket_end: "2026-01-01T02:00:00Z" });
+        const station = { ...stationAnomaly("s", "K1ABC"), bucket_start: opening.bucket_start, bucket_end: opening.bucket_end };
+        const early = anomalyFixture({ id: "e", severity: "info" });
+        vi.mocked(fetchAnomalies).mockResolvedValue([station, opening, early]);
+        await mount();
+
+        expect(vi.mocked(fetchAnomalies).mock.calls[0][0]).toEqual({ start_time: timelineFixture.start_time, end_time: timelineFixture.end_time });
+        expect(screen.getByText("3 anomalies in this range.")).toBeTruthy();
+        const lane = screen.getByLabelText("Anomalies by time");
+        const markers = lane.querySelectorAll("button");
+        expect(markers).toHaveLength(2);
+        // 32 slots until measured: 01:00 is just under halfway, so slot 15 (center 48.4375%).
+        expect((markers[1] as HTMLElement).style.left).toBe("48.4375%");
+        const marker = screen.getByRole("button", { name: "2 anomalies, Jan 1, 2026, 01:00:00 to Jan 1, 2026, 02:00:00 UTC. Most severe: Major, 10m FT8" });
+        fireEvent.click(marker);
+        expect(marker.getAttribute("aria-expanded")).toBe("true");
+        const dialog = screen.getByRole("dialog", { name: "2 anomalies · Jan 1, 01:00 – Jan 1, 02:00 UTC" });
+        expect(dialog.textContent).toContain("K1ABC (receiving)");
+        fireEvent.click(screen.getByRole("button", { name: "Replay from this time" }));
+        expect(screen.queryByRole("dialog")).toBeNull();
+        expect(document.activeElement).toBe(marker);
+        await act(async () => { await vi.advanceTimersByTimeAsync(150); });
+        expect(seekReplaySession).toHaveBeenCalledWith("session", "2026-01-01T01:00:00Z", expect.any(AbortSignal));
+        expect(marker.getAttribute("aria-current")).toBe("true");
+    });
+    it("merges markers that would overlap on a narrow lane", async () => {
+        let resize!: ResizeObserverCallback;
+        vi.stubGlobal("ResizeObserver", class { constructor(callback: ResizeObserverCallback) { resize = callback; } observe() { } disconnect() { } });
+        vi.mocked(fetchAnomalies).mockResolvedValue([anomalyFixture({ id: "e" }), anomalyFixture({ id: "o", bucket_start: "2026-01-01T01:00:00Z", bucket_end: "2026-01-01T02:00:00Z" })]);
+        await mount();
+        expect(screen.getByLabelText("Anomalies by time").querySelectorAll("button")).toHaveLength(2);
+        act(() => resize([{ contentRect: { width: 40 } } as ResizeObserverEntry], {} as ResizeObserver));
+        const markers = screen.getByLabelText("Anomalies by time").querySelectorAll("button");
+        expect(markers).toHaveLength(1);
+        expect(markers[0].getAttribute("aria-label")).toMatch(/^2 anomalies, Jan 1, 2026, 00:00:00 to Jan 1, 2026, 02:00:00 UTC/);
+    });
+    it("explains truncated and failed anomaly loads", async () => {
+        vi.mocked(fetchAnomalies).mockResolvedValueOnce(Array.from({ length: 500 }, (_, i) => anomalyFixture({ id: `a${i}` })));
+        await mount();
+        expect(screen.getByText(/Showing the newest 500; show less time to see all/)).toBeTruthy();
+        vi.mocked(fetchAnomalies).mockRejectedValueOnce(new Error("Anomalies could not load (503)."));
+        await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Show less time" })); });
+        expect(screen.getByRole("alert").textContent).toContain("503");
     });
     it("renders density, accessible timestamps, and marker actions", async () => {
         await mount();

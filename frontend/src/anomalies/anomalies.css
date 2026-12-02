@@ -1,0 +1,226 @@
+.anomaly-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-weight: 600;
+    color: var(--anomaly-color, #a5b4fc);
+}
+
+/* Shape, not only color: a filled triangle before the severity word. */
+.anomaly-badge::before {
+    content: "";
+    width: 0.7rem;
+    height: 0.6rem;
+    background: currentColor;
+    clip-path: polygon(50% 100%, 0 0, 100% 0);
+}
+
+.anomaly-popover {
+    position: absolute;
+    z-index: 20;
+    top: 100%;
+    box-sizing: border-box;
+    width: min(26rem, 100%);
+    max-height: min(28rem, 70vh);
+    overflow: auto;
+    display: grid;
+    gap: 0.75rem;
+    margin-top: 0.5rem;
+    padding: 0.9rem 1rem;
+    border: 1px solid #496079;
+    border-radius: 0.5rem;
+    background: #0c1b2a;
+    color: #dce8f3;
+    box-shadow: 0 0.75rem 2rem rgb(0 0 0 / 45%);
+}
+
+.anomaly-popover:focus-visible {
+    outline: 2px solid #f8fafc;
+    outline-offset: 2px;
+}
+
+.anomaly-popover__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+}
+
+.anomaly-popover h3,
+.anomaly-popover p {
+    margin: 0;
+}
+
+.anomaly-popover h3 {
+    font-size: 1rem;
+}
+
+.anomaly-popover .secondary-button {
+    width: auto;
+}
+
+.anomaly-popover__list {
+    display: grid;
+    gap: 0.75rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.anomaly-popover__item {
+    display: grid;
+    gap: 0.35rem;
+    padding-left: 0.75rem;
+    border-left: 3px solid var(--anomaly-color, #a5b4fc);
+    font-size: 0.85rem;
+    line-height: 1.45;
+}
+
+.anomaly-popover__kicker {
+    color: #b4c6d8;
+}
+
+.anomaly-popover dl {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+    margin: 0;
+}
+
+.anomaly-popover dt {
+    color: #b4c6d8;
+    font-size: 0.75rem;
+}
+
+.anomaly-popover dd {
+    margin: 0;
+}
+
+.anomaly-popover__note {
+    color: #b4c6d8;
+    font-size: 0.8rem;
+}
+
+.globe-anomalies {
+    position: absolute;
+    z-index: 11;
+    top: 0.75rem;
+    left: 0.75rem;
+    box-sizing: border-box;
+    max-width: min(22rem, calc(100% - 1.5rem));
+    padding: 0.6rem 0.75rem;
+    border: 1px solid #496079;
+    border-radius: 0.5rem;
+    background: rgb(8 19 31 / 88%);
+    color: #dce8f3;
+}
+
+.globe-anomalies h2 {
+    margin: 0 0 0.25rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+.globe-anomalies p {
+    margin: 0 0 0.5rem;
+    font-size: 0.8rem;
+}
+
+.globe-anomalies__summary {
+    color: #b4c6d8;
+}
+
+.globe-anomalies ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.anomaly-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    min-height: 2rem;
+    padding: 0.25rem 0.6rem;
+    border: 1px solid var(--anomaly-color, #496079);
+    border-radius: 999px;
+    background: #102132;
+    color: #dce8f3;
+    font: inherit;
+    font-size: 0.8rem;
+    cursor: pointer;
+}
+
+.anomaly-chip:focus-visible {
+    outline: 2px solid #f8fafc;
+    outline-offset: 2px;
+}
+
+.globe-anomalies .anomaly-popover {
+    left: 0;
+    width: min(26rem, calc(100vw - 2rem));
+}
+
+/* Timeline marker lane above the density chart. */
+.timeline__anomaly-lane {
+    position: relative;
+    height: 1.75rem;
+}
+
+.timeline__anomaly-marker {
+    position: absolute;
+    top: 0;
+    width: 1.5rem;
+    height: 1.5rem;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--anomaly-color);
+    transform: translateX(-50%);
+    cursor: pointer;
+}
+
+.timeline__anomaly-marker::before {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: var(--marker-size, 0.8rem);
+    height: calc(var(--marker-size, 0.8rem) * 0.85);
+    background: currentColor;
+    clip-path: polygon(50% 100%, 0 0, 100% 0);
+    transform: translate(-50%, -50%);
+}
+
+.timeline__anomaly-marker[aria-current="true"]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border: 2px solid #f8fafc;
+    border-radius: 0.25rem;
+}
+
+.timeline__anomaly-marker:focus-visible {
+    outline: 2px solid #f8fafc;
+    outline-offset: 1px;
+}
+
+.timeline__swatch--anomaly {
+    background: #fb923c;
+    clip-path: polygon(50% 100%, 0 0, 100% 0);
+}
+
+.timeline__anomaly-status {
+    font-size: 0.8rem;
+    color: #b4c6d8;
+}
+
+/* Keep markers clear of the timeline's sticky header when scrolled into view. */
+.timeline__anomaly-marker {
+    scroll-margin-top: 5rem;
+}

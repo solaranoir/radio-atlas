@@ -74,6 +74,30 @@ describe("AnomalyLayer", () => {
     layer.dispose();
   });
 
+  it("colors the flare by severity when a color is given", () => {
+    const layer =
+      new AnomalyLayer();
+
+    layer.setAnomalies([
+      {
+        ...anomaly,
+        color: 0xfb7185,
+      },
+    ]);
+
+    const visual =
+      layer.group.children[0] as THREE.Group;
+
+    for (const child of visual.children) {
+      expect(
+        (child as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>)
+          .material.color.getHex(),
+      ).toBe(0xfb7185);
+    }
+
+    layer.dispose();
+  });
+
   it("removes anomalies no longer present", () => {
     const layer =
       new AnomalyLayer();

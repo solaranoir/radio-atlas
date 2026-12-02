@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { formatTimelineTime, formatWindowDuration } from "./presentation";
 import { positionAt, positionFraction, SLIDER_STEPS, timestampMicroseconds, zoomRange } from "./time";
 import { useTimeline } from "./useTimeline";
 import { trailingWindow } from "../replay/replayBuffer";
 import { useReplayStore } from "../replay/replayStore";
+import { AnomalyPopover } from "../anomalies/AnomalyPopover";
+import { activeAt, clusterByPosition, countLabel, dimensionLabel, MARKER_SLOT_PX, severityStyle } from "../anomalies/presentation";
+import { useAnomalyEvents } from "../anomalies/useAnomalyEvents";
 import "./timeline.css";
 export function TimelineScrubber() {
     const timeline = useTimeline();
@@ -21,6 +24,31 @@ export function TimelineScrubber() {
     const data = timeline.data;
     const history = timeline.history;
     const restoreFocus = useCallback(() => expandButton.current?.focus(), []);
+    const anomalyEvents = useAnomalyEvents(range);
+    // Marker slots follow the lane's width; 32 until it has been measured.
+    const [slots, setSlots] = useState(32);
+    const laneObserver = useRef<ResizeObserver | null>(null);
+    const measureLane = useCallback((lane: HTMLDivElement | null) => {
+        laneObserver.current?.disconnect();
+        laneObserver.current = null;
+        if (!lane || typeof ResizeObserver === "undefined")
+            return;
+        laneObserver.current = new ResizeObserver(([entry]) => {
+            if (entry.contentRect.width > 0)
+                setSlots(Math.max(1, Math.floor(entry.contentRect.width / MARKER_SLOT_PX)));
+        });
+        laneObserver.current.observe(lane);
+    }, []);
+    const rangeStart = range?.start_time;
+    const rangeEnd = range?.end_time;
+    const anomalyGroups = useMemo(() => rangeStart && rangeEnd ? clusterByPosition(anomalyEvents.anomalies, { start_time: rangeStart, end_time: rangeEnd }, slots) : [],
+        [anomalyEvents.anomalies, rangeStart, rangeEnd, slots]);
+    const [openGroup, setOpenGroup] = useState<string | null>(null);
+    const groupOpener = useRef<HTMLButtonElement | null>(null);
+    const closeGroup = () => {
+        setOpenGroup(null);
+        groupOpener.current?.focus();
+    };
     useEffect(() => {
         if (!expanded || !dialog.current)
             return;
@@ -74,6 +102,21 @@ export function TimelineScrubber() {
                     </div>
                     <figure className="timeline__figure">
                         <figcaption><strong>Reception reports over time</strong><span>Highest interval: {peakCount.toLocaleString()} reports</span></figcaption>
+                        <div ref={measureLane} className="timeline__anomaly-lane" aria-label="Anomalies by time">
+                            {anomalyGroups.map((group) => {
+                const top = severityStyle(group.anomalies[0].severity);
+                const current = Boolean(timeline.replay) && activeAt(group.anomalies, position).length > 0;
+                const style = { left: `${group.fraction * 100}%`, "--anomaly-color": top.color, "--marker-size": `${0.6 + top.rank * 0.2}rem` } as CSSProperties;
+                return <button key={group.key} type="button" className="timeline__anomaly-marker" style={style} aria-haspopup="dialog" aria-expanded={openGroup === group.key} aria-current={current ? "true" : undefined}
+                    aria-label={`${countLabel(group.anomalies.length)}, ${formatTimelineTime(group.start)} to ${formatTimelineTime(group.end)} UTC. Most severe: ${top.label}, ${dimensionLabel(group.anomalies[0])}`}
+                    onClick={(event) => { groupOpener.current = event.currentTarget; setOpenGroup(openGroup === group.key ? null : group.key); }}/>;
+            })}
+                            {(() => {
+                const group = anomalyGroups.find((candidate) => candidate.key === openGroup);
+                return group && <AnomalyPopover anomalies={group.anomalies} anchor={group.fraction} heading={`${countLabel(group.anomalies.length)} · ${formatTimelineTime(group.start, true)} – ${formatTimelineTime(group.end, true)} UTC`} onClose={closeGroup}
+                    onReplay={() => { chooseMarker(group.start); closeGroup(); }}/>;
+            })()}
+                        </div>
                         <div className="timeline__density" aria-hidden="true">
                             <svg viewBox="0 0 1000 100" preserveAspectRatio="none">
                                 {data.buckets.map((bucket) => {
@@ -88,7 +131,9 @@ export function TimelineScrubber() {
                         <div className="timeline__axis" aria-label="Time axis in UTC">
                             {[0, 2500, 5000, 7500, 10000].map((step) => <time key={step} dateTime={positionAt(range, step)}>{formatTimelineTime(positionAt(range, step), true)}</time>)}
                         </div>
-                        <div className="timeline__legend"><span><i className="timeline__swatch"/>Reports</span><span><i className="timeline__swatch timeline__swatch--event"/>Busy periods</span><span><i className="timeline__swatch timeline__swatch--position"/>Selected time</span></div>
+                        <div className="timeline__legend"><span><i className="timeline__swatch"/>Reports</span><span><i className="timeline__swatch timeline__swatch--event"/>Busy periods</span><span><i className="timeline__swatch timeline__swatch--position"/>Selected time</span><span><i className="timeline__swatch timeline__swatch--anomaly"/>Anomalies (size and color by severity)</span></div>
+                        <p className="timeline__anomaly-status" role="status">{anomalyEvents.loading ? "Loading anomalies…" : anomalyEvents.error ? "" : `${countLabel(anomalyEvents.anomalies.length)} in this range${anomalyEvents.truncated ? ". Showing the newest 500; show less time to see all." : "."}`}</p>
+                        {anomalyEvents.error && <p role="alert">{anomalyEvents.error}</p>}
                     </figure>
                     <div className="timeline__selection">
                         <div><span className="timeline__eyebrow">Selected replay time · UTC</span><p><strong><time dateTime={position}>{formatTimelineTime(position)}</time></strong></p></div>

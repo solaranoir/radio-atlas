@@ -6,6 +6,11 @@ async function mockObservations(page: Page): Promise<void> {
     const observedAt = (minutesAgo: number): string =>
         new Date(now.getTime() - minutesAgo * 60_000).toISOString();
 
+    // No detector events: the anomaly overlay stays hidden over the globe.
+    await page.route("**/api/v1/anomalies?*", (route) =>
+        route.fulfill({ status: 200, contentType: "application/json", body: "[]" }),
+    );
+
     await page.route("**/api/v1/observations?*", async (route) => {
         await route.fulfill({
             status: 200,

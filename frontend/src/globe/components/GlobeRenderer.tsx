@@ -1,11 +1,12 @@
 import { useMemo, useRef } from "react";
+import { GlobeAnomalyOverlay } from "../../anomalies/GlobeAnomalyOverlay";
+import { useGlobeAnomalies } from "../../anomalies/useGlobeAnomalies";
 import { globeSource } from "../../replay/globeSource";
 import { useReplayStore } from "../../replay/replayStore";
 import { formatTimelineTime } from "../../timeline/presentation";
 import { TimelineScrubber } from "../../timeline/TimelineScrubber";
 
 import { filterObservations } from "../filters/filterObservations";
-import { useAnomalies } from "../hooks/useAnomalies";
 import { useGlobeRenderer } from "../hooks/useGlobeRenderer";
 import { useReducedMotionPreference } from "../hooks/useReducedMotionPreference";
 import { useObservations } from "../hooks/useObservations";
@@ -38,6 +39,10 @@ export function GlobeRenderer() {
     const setCamera = useGlobeStore((state) => state.setCamera);
 
     const setLayerActive = useGlobeStore((state) => state.setLayerActive);
+
+    const anomaliesVisible = useGlobeStore((state) =>
+        state.activeLayers.has("anomalies"),
+    );
 
     const handleLayerVisibilityChange = (
         layerId: GlobeLayerId,
@@ -120,7 +125,14 @@ export function GlobeRenderer() {
         [observations, filters, now],
     );
 
-    const anomalies = useAnomalies(filteredObservations);
+    // Detector events (Story 5.4 API): active at the replay time, or recent when live.
+    const globeAnomalies = useGlobeAnomalies(
+        replayMode,
+        replayPosition,
+        observations,
+    );
+
+    const anomalies = globeAnomalies.markers;
 
     const observationVisualization = useMemo(
         () => adaptObservationsForVisualization(filteredObservations),
@@ -196,20 +208,31 @@ export function GlobeRenderer() {
                 </>
             }
             workspace={
-                <div
-                    ref={containerRef}
-                    className="globe-container"
-                    tabIndex={0}
-                    role="application"
-                    aria-label="Interactive radio weather globe"
-                    onKeyDown={handleGlobeKeyDown}
-                />
+                <>
+                    <div
+                        ref={containerRef}
+                        className="globe-container"
+                        tabIndex={0}
+                        role="application"
+                        aria-label="Interactive radio weather globe"
+                        onKeyDown={handleGlobeKeyDown}
+                    />
+
+                    {anomaliesVisible && (
+                        <GlobeAnomalyOverlay
+                            anomalies={globeAnomalies.active}
+                            heading={globeAnomalies.heading}
+                            error={globeAnomalies.error}
+                            unplaced={globeAnomalies.unplaced}
+                        />
+                    )}
+                </>
             }
             rightPanel={
                 <InformationPanel
                     selection={selection}
                     observationCount={filteredObservations.length}
-                    anomalyCount={anomalies.length}
+                    anomalyCount={globeAnomalies.active.length}
                 />
             }
             bottomPanel={
@@ -231,7 +254,7 @@ export function GlobeRenderer() {
                         </span>
 
                         <span>
-                            <strong>{anomalies.length}</strong> anomalies
+                            <strong>{globeAnomalies.active.length}</strong> anomalies
                         </span>
                     </div>
                 </div>

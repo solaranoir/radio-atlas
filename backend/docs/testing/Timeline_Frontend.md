@@ -173,3 +173,36 @@ backend changes.
 Known limit: the server sends every report in a frame's window, unpaged. At one
 hour per second, one frame carries an hour of reports, which may be large on
 production volumes. The client keeps only the newest 500.
+
+## Anomalies on the globe and timeline (Story 6.2)
+
+The globe and timeline show the backend detector's stored events from
+`GET /api/v1/anomalies` (Story 5.4). The Phase 2 browser heuristic, which
+flagged long-distance, high-SNR spots, has been removed, so "anomaly" means
+the same thing in the UI and the API. Until scoring is enabled in production
+(#98), both views are empty there.
+
+- **Styling.** Severity sets the color (info violet, minor purple, major
+  orange, critical rose) and the marker size, and is always written out as
+  text. A downward triangle marks anomalies, distinct from the blue density
+  bars and the yellow busy-period lines. Colors are in
+  `src/anomalies/presentation.ts`.
+- **Timeline.** A lane above the density chart loads events overlapping the
+  visible range. Markers are grouped into slots at least 28px wide, measured
+  with a ResizeObserver, so 24px targets never overlap even when an hour is a
+  few pixels wide. Each marker's label gives the count, time span and most
+  severe event. The marker for the replay time is outlined. Up to 500 events
+  load; when the page is full, the timeline says so and suggests showing less
+  time.
+- **Globe.** During replay, the globe lists events active at the replay time.
+  It queries once per replay hour, not every frame. When live, it lists events
+  from the last two hours, since scoring lags the clock. Station events are
+  drawn at the station, located from the reports on the globe or from
+  `/api/v1/stations`. Band and solar events have no location, so they appear
+  only in the overlay at the top left of the globe. The overlay follows the
+  Anomalies layer toggle.
+- **Popovers.** Marker and chip clicks open a non-modal detail card with the
+  severity, type, dimension, explanation, time, robust z and score. It notes
+  when the raw reports have aged out. Focus moves into the card; Escape or
+  Close returns focus to the opener. Timeline cards offer "Replay from this
+  time", which seeks to the earliest event in the marker.
