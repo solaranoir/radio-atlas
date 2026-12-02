@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createReplaySession, ReplayRequestError, replayStreamUrl, seekReplaySession, updateReplaySession, type ReplaySession } from "../api/replay";
+import { fetchObservationWindow, type RadioObservation } from "../api/observations";
 import { fetchTimeline, type TimelineRange, type TimelineResponse } from "../api/timeline";
+import { REPLAY_BUFFER_LIMIT, trailingWindow } from "../replay/replayBuffer";
+import { useReplayStore } from "../replay/replayStore";
 import { timestampMicroseconds } from "./time";
+/** Reconnect delays double from one second up to this cap, and reset once connected. */
+export const MAX_RECONNECT_DELAY_MS = 15000;
 export function useTimeline() {
     const [range, setRange] = useState<TimelineRange | null>(null);
     const [revision, setRevision] = useState(0);
@@ -31,6 +36,24 @@ export function useTimeline() {
     const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const busy = useRef(false);
     const lifetime = useRef<AbortController | null>(null);
+    const primeController = useRef<AbortController | null>(null);
+    // Fill the globe with reports from just before a confirmed replay position;
+    // stream frames then add reports as playback advances.
+    const prime = useCallback((current: ReplaySession) => {
+        primeController.current?.abort();
+        const controller = new AbortController();
+        primeController.current = controller;
+        useReplayStore.getState().enter(current.position);
+        void fetchObservationWindow(trailingWindow(current.position, current.speed), controller.signal, REPLAY_BUFFER_LIMIT).then((rows) => {
+            if (controller.signal.aborted)
+                return;
+            useReplayStore.getState().applyFrame(rows, current.position, current.speed);
+            useReplayStore.getState().finishLoading();
+        }).catch(() => {
+            if (!controller.signal.aborted)
+                useReplayStore.getState().finishLoading("Reports before this time could not load. Playback still adds new reports.");
+        });
+    }, []);
     const replayId = replay?.session_id;
     useEffect(() => {
         if (!replayId)
@@ -38,23 +61,35 @@ export function useTimeline() {
         let disposed = false;
         let socket: WebSocket;
         let retry: ReturnType<typeof setTimeout> | undefined;
+        let attempts = 0;
         const connect = () => {
             socket = new WebSocket(replayStreamUrl(replayId));
-            socket.onopen = () => { if (!disposed)
-                setStream({ id: replayId, connected: true }); };
+            socket.onopen = () => {
+                attempts = 0;
+                if (!disposed)
+                    setStream({ id: replayId, connected: true });
+            };
             socket.onmessage = (message) => {
-                if (disposed || busy.current || queued.current || controlBusy.current)
+                if (disposed)
                     return;
                 try {
                     const frame = JSON.parse(String(message.data)) as {
                         session_id?: string;
                         position?: string;
                         state?: string;
+                        observations?: unknown;
                     };
                     if (frame.session_id !== replayId || !frame.position || !["paused", "playing", "completed"].includes(frame.state ?? "") || !session.current)
                         return;
                     const value = timestampMicroseconds(frame.position);
                     if (value < timestampMicroseconds(session.current.start_time) || value > timestampMicroseconds(session.current.end_time))
+                        return;
+                    // A pending seek replaces this position, so its reports are stale too.
+                    if (busy.current || queued.current)
+                        return;
+                    if (Array.isArray(frame.observations))
+                        useReplayStore.getState().applyFrame(frame.observations as RadioObservation[], frame.position, session.current.speed);
+                    if (controlBusy.current)
                         return;
                     const updated = { ...session.current, position: frame.position, state: frame.state as ReplaySession["state"] };
                     session.current = updated;
@@ -70,7 +105,8 @@ export function useTimeline() {
                         setSeekError("Replay expired. Choose a time to reconnect.");
                         return;
                     }
-                    retry = setTimeout(connect, 2000);
+                    retry = setTimeout(connect, Math.min(1000 * 2 ** attempts, MAX_RECONNECT_DELAY_MS));
+                    attempts += 1;
                 }
             };
             socket.onerror = () => socket.close();
@@ -85,6 +121,8 @@ export function useTimeline() {
         return () => {
             controller.abort();
             markerController.current?.abort();
+            primeController.current?.abort();
+            useReplayStore.getState().exitToLive();
             if (timer.current)
                 clearTimeout(timer.current);
         };
@@ -156,6 +194,7 @@ export function useTimeline() {
                             session.current = updated;
                             setReplay(updated);
                             setSeekError(null);
+                            prime(updated);
                         }
                     }
                 }
@@ -174,7 +213,20 @@ export function useTimeline() {
             })();
         };
         timer.current = setTimeout(drain, 150);
-    }, [history]);
+    }, [history, prime]);
+    // Leave replay; the globe returns to live reports. The server session expires on its own.
+    const goLive = () => {
+        if (busy.current || queued.current || controlBusy.current)
+            return;
+        if (timer.current)
+            clearTimeout(timer.current);
+        primeController.current?.abort();
+        session.current = null;
+        setReplay(null);
+        setPosition(null);
+        setSeekError(null);
+        useReplayStore.getState().exitToLive();
+    };
     const control = async (action: "play" | "pause" | "speed", speed?: number) => {
         const current = session.current;
         const controller = lifetime.current;
@@ -224,6 +276,6 @@ export function useTimeline() {
         }
     };
     return { ...result, visible, history, position: position ?? visible?.start_time ?? null, replay,
-        seeking, seekError, seek, control, controlling, streamConnected: stream?.id === replayId && stream?.connected === true, changeRange, refresh: () => changeRange(range),
+        seeking, seekError, seek, control, controlling, streamConnected: stream?.id === replayId && stream?.connected === true, changeRange, refresh: () => changeRange(range), goLive,
         markersLoading, markerError, moreMarkers };
 }

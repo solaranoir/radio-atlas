@@ -36,9 +36,7 @@ details. Optional report details use a formatted table rather than ISO strings.
   per second, or one hour per second. The backend WebSocket stream advances
   the replay clock and updates the selected timestamp; connections retry after
   a disconnect. Policy/expiry closure requests a fresh seek rather than looping.
-- The current frontend has no historical globe frame bridge. These controls
-  advance the timeline clock; the globe continues showing live observations.
-  Globe frame rendering remains Story 6.1. No backend endpoint changes are made.
+- Story 6.1 connects replay to the globe; see "Replay on the globe" below.
 
 ## Seek sequence
 
@@ -143,3 +141,35 @@ allows replay again. The legend now uses Reports, Busy periods, and Selected
 time. New tests exercise controls and valid/invalid stream frames plus reconnect.
 These follow-up tests still require a fresh Docker run; earlier results do not
 verify the updated controls.
+
+## Replay on the globe (Story 6.1)
+
+A confirmed seek switches the globe from live reports to replay. The timeline
+owns the replay session and writes a small store (`src/replay/replayStore.ts`);
+the globe reads it and draws either live reports or the replay buffer. No
+backend changes.
+
+- **Buffer.** The globe shows reports from a trailing window behind the replay
+  time: 15 minutes, or two stream frames at fast speeds (two hours at one hour
+  per second), capped at the newest 500 reports. Reports are deduplicated by id.
+- **After a seek.** The globe loads that window from `GET /api/v1/observations`
+  so it is not empty while paused. Stream frames then add reports as playback
+  advances. A late load never moves the view backwards. If the load fails, an
+  alert says so and playback still adds reports.
+- **Frames.** Each stream frame's `observations` are merged into the buffer.
+  Frames that arrive while a seek is pending are dropped, because the seek
+  replaces their position. During a speed change, reports are kept, but the
+  clock waits for the server's confirmation.
+- **Filters.** The globe's time-range filter counts back from the replay time
+  instead of the wall clock. Band, mode and region filters apply as usual.
+- **Reconnect.** A lost stream retries after 1, 2, 4 and 8 seconds, then every
+  15 seconds, and resets once connected. While playing, the timeline shows
+  "Buffering: reconnecting to replay…". The server only advances the session
+  while a stream is connected, so no historical time is skipped. An expired
+  session (close code 1008) asks for a new seek.
+- **Return to live** leaves replay and closes the stream. The server session
+  expires on its own. The activity panel shows "Live" or "Replay · <time> UTC".
+
+Known limit: the server sends every report in a frame's window, unpaged. At one
+hour per second, one frame carries an hour of reports, which may be large on
+production volumes. The client keeps only the newest 500.

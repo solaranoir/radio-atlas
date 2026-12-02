@@ -2,10 +2,13 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createReplaySession, updateReplaySession, seekReplaySession } from "../api/replay";
+import { fetchObservationWindow } from "../api/observations";
 import { fetchTimeline } from "../api/timeline";
+import { useReplayStore } from "../replay/replayStore";
 import { TimelineScrubber } from "./TimelineScrubber";
-import { ReplaySocketFixture, replayFixture, timelineFixture } from "./testFixtures";
+import { observationFixture, ReplaySocketFixture, replayFixture, timelineFixture } from "./testFixtures";
 vi.mock("../api/timeline", () => ({ fetchTimeline: vi.fn() }));
+vi.mock("../api/observations", () => ({ fetchObservationWindow: vi.fn() }));
 vi.mock("../api/replay", async (original) => {
     const actual = await original<typeof import("../api/replay")>();
     return { ...actual, createReplaySession: vi.fn(), seekReplaySession: vi.fn(), updateReplaySession: vi.fn() };
@@ -18,6 +21,7 @@ beforeEach(() => {
     Object.defineProperty(HTMLDialogElement.prototype, "close", { configurable: true, value: vi.fn(function (this: HTMLDialogElement) { this.removeAttribute("open"); }) });
     vi.useFakeTimers();
     vi.mocked(fetchTimeline).mockResolvedValue(timelineFixture);
+    vi.mocked(fetchObservationWindow).mockResolvedValue([]);
     vi.mocked(createReplaySession).mockResolvedValue(replayFixture);
     vi.mocked(seekReplaySession).mockImplementation(async (_, position) => ({ ...replayFixture, position }));
 });
@@ -98,9 +102,31 @@ describe("timeline scrubber", () => {
         expect(screen.getByLabelText("Time axis in UTC").querySelectorAll("time")).toHaveLength(5);
         expect(screen.getByText(/Then press Play to advance the timeline/)).toBeTruthy();
         expect(screen.getAllByText(/^Reports$/).length).toBeGreaterThan(0);
-        expect(screen.getByText(/historical globe playback is not connected/)).toBeTruthy();
+        expect(screen.getByText(/The globe shows live activity/)).toBeTruthy();
         fireEvent.click(screen.getByText("Report counts by time"));
         expect(screen.getByRole("table")).toBeTruthy();
+    });
+    it("switches the globe to replay after a seek and back with Return to live", async () => {
+        vi.mocked(fetchObservationWindow).mockResolvedValue([observationFixture(1, "2025-12-31T23:55:00Z")]);
+        await mount();
+        fireEvent.click(screen.getByRole("button", { name: /Activity peak/ }));
+        await act(async () => { await vi.advanceTimersByTimeAsync(150); });
+        expect(useReplayStore.getState().mode).toBe("replay");
+        expect(screen.getByText(/showing 1 report from the 15 minutes before the replay time/)).toBeTruthy();
+        fireEvent.click(screen.getByRole("button", { name: "Return to live" }));
+        expect(useReplayStore.getState().mode).toBe("live");
+        expect(screen.getByText(/The globe shows live activity/)).toBeTruthy();
+        expect(screen.getByText("Choose a time to enable Play.")).toBeTruthy();
+    });
+    it("reports buffering while a playing replay reconnects and shows load failures", async () => {
+        vi.mocked(fetchObservationWindow).mockRejectedValue(new Error("offline"));
+        await mount();
+        fireEvent.click(screen.getByRole("button", { name: /Activity peak/ }));
+        await act(async () => { await vi.advanceTimersByTimeAsync(150); });
+        expect(screen.getByRole("alert").textContent).toContain("could not load");
+        await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Play" })); });
+        act(() => ReplaySocketFixture.instances[0].close());
+        expect(screen.getByText("Buffering: reconnecting to replay…")).toBeTruthy();
     });
     it("renders density, accessible timestamps, and marker actions", async () => {
         await mount();

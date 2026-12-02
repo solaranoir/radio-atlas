@@ -50,3 +50,28 @@ export async function fetchObservations(
     RadioObservation[]
   >;
 }
+
+export interface ObservationWindow {
+  start_time: string;
+  end_time: string;
+}
+
+/** Newest observations in [start_time, end_time] (both inclusive), newest first. */
+export async function fetchObservationWindow(
+  range: ObservationWindow,
+  signal: AbortSignal,
+  limit = 500,
+): Promise<RadioObservation[]> {
+  const url = new URL("/api/v1/observations", API_BASE_URL);
+  url.searchParams.set("start_time", range.start_time);
+  url.searchParams.set("end_time", range.end_time);
+  url.searchParams.set("limit", String(limit));
+
+  const response = await fetch(url, { signal });
+
+  if (!response.ok) {
+    throw new Error(`Failed to fetch observations: ${response.status}`);
+  }
+
+  return response.json() as Promise<RadioObservation[]>;
+}
