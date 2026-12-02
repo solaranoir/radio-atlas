@@ -182,8 +182,8 @@ flowchart TD
     ObservationAPI[Observation API] --> Observations[useObservations]
     SolarAPI[Solar Weather Data] --> Solar[useSolarWeather]
 
-    Observations --> Detection[Anomaly Detection]
-    Detection --> Anomalies[useAnomalies]
+    AnomalyAPI[Anomaly API] --> Anomalies[useGlobeAnomalies]
+    Observations --> Anomalies
 
     Observations --> Components[React Components]
     Solar --> Components
@@ -199,7 +199,7 @@ Phase 2 includes:
 Retrieves radio observations for the globe application.
 
 `GlobeRenderer` filters those observations for application-level use, including
-activity counts and anomaly derivation. The current Phase 2 renderer integration
+activity counts and station locations for anomalies. The current Phase 2 renderer integration
 does not yet pass the filtered observation collection into `useGlobeRenderer`
 for station, signal-path, or spot-density rendering.
 
@@ -210,12 +210,17 @@ Observation filtering remains separate from data retrieval.
 Provides the solar-weather snapshot consumed by the globe's solar
 visualization layer.
 
-### `useAnomalies`
+### `useGlobeAnomalies`
 
-Provides anomaly information for unusual radio conditions or contacts.
+Phase 3 replaced the Phase 2 browser heuristic (long-distance, high-SNR
+spots) with the backend detector's stored events. The hook loads events active
+at the replay time, or from the last two hours when live. It places station
+events at the station's location, taken from the reports on the globe or from
+the station API.
 
-The resulting anomalies are forwarded into the rendering context rather than
-being fetched by the Three.js layer itself.
+Station markers are forwarded into the rendering context rather than being
+fetched by the Three.js layer itself. All active events, including band and
+solar events that have no location, are listed in `GlobeAnomalyOverlay`.
 
 ## State Management
 

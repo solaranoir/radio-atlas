@@ -416,27 +416,38 @@ The Three.js solar-weather layer does not retrieve NOAA or API data itself.
 
 ## Anomaly Update
 
-Anomaly detection and rendering are similarly separated.
+Anomalies come from the backend detector (`GET /api/v1/anomalies`); the
+frontend does not detect them. Fetching, station placement and rendering are
+separated.
 
 ```mermaid
 sequenceDiagram
-    participant Observations
-    participant Detection as Anomaly Logic
-    participant Hook as useAnomalies
+    participant Replay as replayStore
+    participant Hook as useGlobeAnomalies
+    participant API as Anomaly API
+    participant Stations as Station API
     participant React
     participant RendererHook as useGlobeRenderer
     participant Context as GlobeRenderingContext
     participant Layer as AnomalyLayer
 
-    Observations->>Detection: Observation data
-    Detection-->>Hook: Detected anomalies
-    Hook-->>React: Anomalies
-    React->>RendererHook: anomalies
-    RendererHook->>Context: setAnomalies(anomalies)
-    Context->>Layer: setAnomalies(anomalies)
+    Replay-->>Hook: mode and replay position
+    Hook->>API: events overlapping the replay hour (or the last 2 hours live)
+    API-->>Hook: detector events
+    Hook->>Hook: keep events active at the replay time
+    opt Station not on the globe's current reports
+        Hook->>Stations: look up callsign location
+    end
+    Hook-->>React: active events and station markers
+    React->>React: list events in the globe overlay
+    React->>RendererHook: station markers
+    RendererHook->>Context: setAnomalies(markers)
+    Context->>Layer: setAnomalies(markers)
 ```
 
-Detection remains testable independently from Three.js rendering.
+Band and solar events have no location, so they are listed in the overlay
+rather than drawn on the globe. The timeline fetches events for its visible
+range separately and draws one marker per bucket.
 
 ## Reduced-Motion Flow
 

@@ -222,7 +222,7 @@ export class AnomalyLayer {
 
     const coreMaterial =
       new THREE.MeshBasicMaterial({
-        color: 0xff6b35,
+        color: anomaly.color ?? 0xff6b35,
         transparent: true,
         opacity:
           visuals.opacity,
@@ -248,7 +248,7 @@ export class AnomalyLayer {
 
     const ringMaterial =
       new THREE.MeshBasicMaterial({
-        color: 0xffa24c,
+        color: anomaly.color ?? 0xffa24c,
         transparent: true,
         opacity:
           visuals.opacity * 0.6,
