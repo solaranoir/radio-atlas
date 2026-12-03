@@ -198,7 +198,6 @@ async def test_runtime_psk_job_uses_session() -> None:
     run_psk_ingestion.assert_awaited_once_with(
         job_session,
         psk_provider,
-        thin_seconds=0,
         storage_guard=ANY,
     )
 

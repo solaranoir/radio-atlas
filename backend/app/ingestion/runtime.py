@@ -36,7 +36,6 @@ async def run_ingestion_runtime() -> None:
             await run_psk_reporter_ingestion(
                 session,
                 psk_reporter_provider,
-                thin_seconds=settings.radio_atlas_spot_thin_seconds,
                 storage_guard=storage_guard,
             )
 

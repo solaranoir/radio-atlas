@@ -1,6 +1,5 @@
 import asyncio
 from collections import OrderedDict
-from collections.abc import Hashable
 from contextlib import suppress
 from time import perf_counter
 
@@ -17,29 +16,8 @@ from app.providers.psk_reporter import PSKReporterProvider
 
 logger = get_logger(__name__)
 
-# Recently seen keys kept for deduplication and thinning; the oldest are evicted.
+# Recently seen keys kept for deduplication; the oldest are evicted.
 SEEN_KEY_LIMIT = 100_000
-
-
-def thinning_key(observation: SpotObservation, thin_seconds: int) -> Hashable:
-    """One key per propagation path per window.
-
-    FT8 and FT4 stations repeat on a fixed cycle, so the same sender, receiver,
-    band and mode is reported many times a minute. Keeping the first report in
-    each window keeps every path on the globe and in replay while storing far
-    fewer rows. Exact duplicates share the key too, so they are dropped as well.
-    """
-
-    window = int(observation.observed_at.timestamp()) // thin_seconds
-    return (
-        "path",
-        observation.provider,
-        observation.sender_callsign,
-        observation.receiver_callsign,
-        observation.band,
-        observation.mode,
-        window,
-    )
 
 
 async def run_psk_reporter_ingestion(
@@ -48,13 +26,10 @@ async def run_psk_reporter_ingestion(
     *,
     batch_size: int = 100,
     flush_seconds: float = 1.0,
-    thin_seconds: int = 0,
     storage_guard: SpotStorageGuard | None = None,
 ) -> None:
     if batch_size < 1 or flush_seconds <= 0:
         raise ValueError("Batch size and flush interval must be positive")
-    if thin_seconds < 0:
-        raise ValueError("Thinning window must not be negative")
     seen: OrderedDict[object, None] = OrderedDict()
     batch: list[SpotObservation] = []
     stream = provider.stream()
@@ -120,11 +95,7 @@ async def run_psk_reporter_ingestion(
             observation = normalize_observation(raw)
             if not isinstance(observation, SpotObservation):
                 raise TypeError("PSK Reporter must emit spot observations")
-            key = (
-                thinning_key(observation, thin_seconds)
-                if thin_seconds
-                else observation_key(observation)
-            )
+            key = observation_key(observation)
             if key in seen:
                 continue
             seen[key] = None

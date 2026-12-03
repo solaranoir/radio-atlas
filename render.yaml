@@ -79,17 +79,12 @@ services:
       - key: PSK_REPORTER_MQTT_TOPICS
         value: '["pskr/filter/v2/20m/FT8/#","pskr/filter/v2/20m/FT4/#","pskr/filter/v2/20m/CW/#","pskr/filter/v2/10m/FT8/#","pskr/filter/v2/10m/FT4/#","pskr/filter/v2/10m/CW/#","pskr/filter/v2/12m/FT8/#","pskr/filter/v2/12m/FT4/#","pskr/filter/v2/12m/CW/#","pskr/filter/v2/15m/FT8/#","pskr/filter/v2/15m/FT4/#","pskr/filter/v2/15m/CW/#","pskr/filter/v2/17m/FT8/#","pskr/filter/v2/17m/FT4/#","pskr/filter/v2/17m/CW/#"]'
       # Raw spots older than this are rolled up, then deleted (0 disables).
-      # Keeps N full UTC days plus today, so 1 peaks at about 2 days of raw
-      # spots (~13 GB at ~240 spots/s); 3 filled the 30 GB disk in November
-      # 2026. Size together with diskSizeGB. See docs/deployment/Render.md.
+      # Keeps N full UTC days plus today. Measured in November 2026 at about
+      # 12.7 million spots and 2.6 GB a day (~220 bytes/spot with indexes), so 3
+      # peaks at about 10.5 GB of raw spots. The 30 November fill came from
+      # retention stalling, not the window. See docs/deployment/Render.md.
       - key: RADIO_ATLAS_SPOT_RETENTION_DAYS
-        value: "1"
-      # Keep one spot per sender, receiver, band and mode per 5 minutes. FT8
-      # repeats every 15 s, so this cuts raw volume while keeping every path.
-      # Without it, ~24 million spots/day outran rollups on the 0.1 CPU
-      # database and filled the disk (30 November 2026). See docs/deployment/Render.md.
-      - key: RADIO_ATLAS_SPOT_THIN_SECONDS
-        value: "300"
+        value: "3"
       # Stop storing spots once the database reaches 30 GB of the 35 GB disk,
       # so Render never suspends it. Clearing the pause needs an operator.
       - key: RADIO_ATLAS_SPOT_STORAGE_LIMIT_GB
