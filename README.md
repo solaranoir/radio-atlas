@@ -220,6 +220,9 @@ Frontend commands run from `frontend/`. Update visual baselines with
 `npm run test:visual:update`, and only after confirming the rendered change is
 expected.
 
+Test plans for each Phase 3 subsystem (statistics, replay, anomaly detection,
+frontend integration) are indexed in [`backend/docs/testing`](backend/docs/testing/README.md).
+
 ---
 
 ## Repository Layout

@@ -85,6 +85,8 @@ sequenceDiagram
     alt Session id unknown (expired or never created)
         API-->>UI: 404 Replay session not found
         UI->>API: POST /sessions (recreate), then repeat the seek
+    else Empty window, seek outside it, or speed <= 0
+        API-->>UI: 422 invalid_replay_request (session unchanged)
     end
 ```
 
@@ -157,15 +159,28 @@ Notes:
 
 ### Session expiry
 
-`cleanup_expired_replay_sessions` deletes sessions not updated within
-`RADIO_ATLAS_REPLAY_SESSION_TTL_SECONDS` (default 24 hours), but nothing
-schedules it yet, so old sessions stay in `replay_sessions`. A client holding
-a deleted session gets 404 on control requests and a 1008 close on the stream,
-and recovers by creating a new session.
+The worker runs `run_replay_cleanup_runtime` at startup and then hourly. It
+deletes sessions not updated within `RADIO_ATLAS_REPLAY_SESSION_TTL_SECONDS`
+(default 24 hours). A playing session is never idle, because every stream tick
+updates it. A client holding a deleted session gets 404 on control requests
+and a 1008 close on the stream, and recovers by creating a new session.
+
+```mermaid
+sequenceDiagram
+    participant Worker
+    participant Cleanup as run_replay_cleanup_job
+    participant DB as PostgreSQL
+
+    loop At startup, then every hour
+        Worker->>Cleanup: run in a thread
+        Cleanup->>DB: DELETE replay_sessions WHERE updated_at < now - TTL
+        Cleanup->>DB: Commit (on failure: rollback, log, retry next hour)
+    end
+```
 
 ## Aggregation Pipeline
 
-The Render worker runs three independent loops in one process. Raw spots
+The Render worker runs independent loops in one process (ingestion, aggregation, retention and replay session cleanup). Raw spots
 arrive continuously; rollups are rebuilt from raw spots on a schedule; expired
 days are rolled up once more and then deleted. Blocking SQL runs in threads
 (`asyncio.to_thread`) so it never stalls MQTT intake.
