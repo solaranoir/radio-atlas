@@ -16,6 +16,7 @@ import type { RenderingPerformanceSnapshot } from "../rendering/RenderingPerform
 import { adaptObservationsForVisualization } from "../utilities/observationVisualizationAdapter";
 import { useGlobeStore } from "../state/globeStore";
 import { FilterPanel } from "./FilterPanel";
+import { AppNav } from "../../AppNav";
 import { GlobeLayout } from "./GlobeLayout";
 import { InformationPanel } from "./InformationPanel";
 import { LayerControls } from "./LayerControls";
@@ -177,6 +178,7 @@ export function GlobeRenderer() {
                     <div className="app-brand__subtitle">Radio Atlas</div>
                 </div>
             }
+            navigation={<AppNav current="globe" />}
             sidebar={
                 <>
                     <section className="control-section">

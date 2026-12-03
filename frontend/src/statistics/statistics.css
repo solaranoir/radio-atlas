@@ -1,0 +1,542 @@
+/*
+ * Statistics dashboard. Chart roles are tokens so the palette lives in one
+ * place; the app is dark only, and the series colors in palette.ts are
+ * validated against --chart-surface.
+ */
+.statistics-dashboard {
+    --chart-surface: #0b1826;
+    --page-plane: #07111d;
+    --ink-primary: #e7edf6;
+    --ink-secondary: #8faac2;
+    --gridline: #1b2a3c;
+    --baseline: #3b4d62;
+    --hairline: rgba(148, 184, 216, 0.14);
+    --error: #fda4af;
+
+    display: flex;
+    flex-direction: column;
+
+    width: 100%;
+    height: 100%;
+
+    overflow-y: auto;
+
+    color: var(--ink-primary);
+    background: var(--page-plane);
+}
+
+.statistics-dashboard__header {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+
+    min-height: 4.25rem;
+    padding: 0 1.25rem;
+
+    border-bottom: 1px solid rgba(148, 184, 216, 0.16);
+
+    background: rgba(8, 20, 33, 0.96);
+}
+
+.statistics-dashboard__content {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+
+    width: 100%;
+    max-width: 90rem;
+    margin: 0 auto;
+    padding: 1.25rem;
+}
+
+.statistics-dashboard__intro {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.25rem 1rem;
+}
+
+.statistics-dashboard__title {
+    margin: 0;
+
+    font-size: 1.35rem;
+}
+
+.statistics-dashboard__range {
+    margin: 0;
+
+    color: var(--ink-secondary);
+
+    font-size: 0.85rem;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Filters: one row above everything they scope */
+
+.dashboard-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 0.75rem;
+}
+
+.dashboard-filters .filter-control {
+    min-width: 9rem;
+}
+
+.dashboard-filters__callsign {
+    display: flex;
+    align-items: flex-end;
+    gap: 0.4rem;
+}
+
+/* Inputs and buttons inherit a larger font than selects: match the selects. */
+.dashboard-filters .filter-control__select,
+.dashboard-filters .secondary-button {
+    height: 2.25rem;
+    padding-top: 0;
+    padding-bottom: 0;
+
+    font-size: 0.85rem;
+}
+
+.dashboard-filters .secondary-button {
+    width: auto;
+}
+
+.dashboard-filters input.filter-control__select {
+    cursor: text;
+}
+
+.dashboard-filters input.filter-control__select::placeholder {
+    color: #6f879d;
+}
+
+.dashboard-filters__refresh {
+    margin-left: auto;
+}
+
+/* Stat tiles */
+
+.stat-tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+    gap: 0.75rem;
+
+    margin: 0;
+}
+
+.stat-tile {
+    padding: 0.85rem 1rem;
+
+    border: 1px solid var(--hairline);
+    border-radius: 0.6rem;
+
+    background: var(--chart-surface);
+}
+
+.stat-tile dd {
+    margin: 0;
+}
+
+.stat-tile__label {
+    color: var(--ink-secondary);
+
+    font-size: 0.78rem;
+}
+
+.stat-tile__value {
+    margin-top: 0.25rem;
+
+    font-size: 1.5rem;
+    font-weight: 600;
+}
+
+.stat-tile__detail {
+    color: var(--ink-secondary);
+
+    font-size: 0.75rem;
+}
+
+/* Chart grid and cards */
+
+.statistics-dashboard__grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 1rem;
+}
+
+.chart-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+
+    min-width: 0;
+    padding: 1rem;
+
+    border: 1px solid var(--hairline);
+    border-radius: 0.6rem;
+
+    background: var(--chart-surface);
+}
+
+.chart-card--wide {
+    grid-column: 1 / -1;
+}
+
+.chart-card__header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+.chart-card__title {
+    margin: 0;
+
+    font-size: 1rem;
+}
+
+.chart-card__subtitle,
+.chart-card__note {
+    margin: 0.25rem 0 0;
+
+    color: var(--ink-secondary);
+
+    font-size: 0.8rem;
+    line-height: 1.45;
+}
+
+.chart-card__panel-title {
+    margin: 0.25rem 0 0;
+
+    color: var(--ink-secondary);
+
+    font-size: 0.78rem;
+    font-weight: 600;
+}
+
+.chart-card__toggle {
+    flex-shrink: 0;
+
+    padding: 0.35rem 0.65rem;
+
+    border: 1px solid rgba(148, 184, 216, 0.24);
+    border-radius: 0.4rem;
+
+    color: var(--ink-primary);
+    background: #102132;
+
+    font-size: 0.78rem;
+
+    cursor: pointer;
+}
+
+.chart-card__toggle:focus-visible {
+    outline: 2px solid #79c7ff;
+    outline-offset: 2px;
+}
+
+.chart-card__message {
+    margin: 0;
+    padding: 1.5rem 0;
+
+    color: var(--ink-secondary);
+
+    font-size: 0.85rem;
+}
+
+.chart-card__message--error {
+    padding: 0.5rem 0;
+
+    color: var(--error);
+}
+
+.chart-card__body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+
+    transition: opacity 150ms ease;
+}
+
+/* Refetch keeps the frame: the old chart dims while new data loads. */
+.chart-card__body.is-reloading {
+    opacity: 0.45;
+}
+
+/* Legend */
+
+.chart-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem 1rem;
+
+    margin: 0;
+    padding: 0;
+
+    list-style: none;
+
+    color: var(--ink-secondary);
+
+    font-size: 0.8rem;
+}
+
+.chart-legend__item {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+.chart-legend__key--line {
+    width: 14px;
+    height: 2px;
+
+    border-radius: 1px;
+}
+
+.chart-legend__key--rect {
+    width: 10px;
+    height: 10px;
+
+    border-radius: 2px;
+}
+
+.chart-legend__key--dot {
+    width: 8px;
+    height: 8px;
+
+    border-radius: 50%;
+}
+
+/* Chart marks */
+
+.chart {
+    position: relative;
+
+    width: 100%;
+    min-width: 0;
+}
+
+.chart__svg {
+    display: block;
+
+    overflow: visible;
+}
+
+.chart__svg:focus-visible {
+    outline: 2px solid #79c7ff;
+    outline-offset: 2px;
+}
+
+.chart__grid {
+    stroke: var(--gridline);
+    stroke-width: 1;
+}
+
+.chart__baseline {
+    stroke: var(--baseline);
+    stroke-width: 1;
+}
+
+.chart__tick,
+.chart__axis-title {
+    fill: var(--ink-secondary);
+
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+}
+
+.chart__category,
+.chart__value {
+    fill: var(--ink-primary);
+
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+}
+
+.chart__line {
+    fill: none;
+
+    stroke-width: 2;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+}
+
+.chart__crosshair {
+    stroke: var(--ink-secondary);
+    stroke-width: 1;
+}
+
+.chart__marker,
+.chart__dot {
+    stroke: var(--chart-surface);
+    stroke-width: 2;
+}
+
+.chart__dot.is-active {
+    stroke: var(--ink-primary);
+}
+
+.chart__hit {
+    fill: transparent;
+}
+
+.chart__bar-row {
+    cursor: default;
+    outline: none;
+}
+
+.chart__bar-row.is-active .chart__hit {
+    fill: rgba(148, 184, 216, 0.06);
+}
+
+.chart__bar-row:focus-visible .chart__hit {
+    stroke: #79c7ff;
+    stroke-width: 2;
+}
+
+/* Tooltip */
+
+.chart-tooltip {
+    position: absolute;
+    z-index: 2;
+
+    min-width: 9rem;
+    padding: 0.5rem 0.65rem;
+
+    border: 1px solid rgba(148, 184, 216, 0.22);
+    border-radius: 0.45rem;
+
+    background: #0f2033;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+
+    font-size: 0.78rem;
+
+    pointer-events: none;
+}
+
+.chart-tooltip__title {
+    margin-bottom: 0.3rem;
+
+    color: var(--ink-secondary);
+}
+
+.chart-tooltip__row {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+
+    white-space: nowrap;
+}
+
+.chart-tooltip__row strong {
+    font-variant-numeric: tabular-nums;
+}
+
+.chart-tooltip__row span:last-child {
+    color: var(--ink-secondary);
+}
+
+.chart-tooltip__key {
+    width: 10px;
+    height: 2px;
+
+    border-radius: 1px;
+}
+
+/* Table view */
+
+.chart-table {
+    max-height: 22rem;
+
+    overflow: auto;
+}
+
+.chart-table table {
+    width: 100%;
+
+    border-collapse: collapse;
+
+    font-size: 0.8rem;
+}
+
+.chart-table th,
+.chart-table td {
+    padding: 0.35rem 0.6rem;
+
+    border-bottom: 1px solid var(--gridline);
+
+    text-align: left;
+    white-space: nowrap;
+}
+
+.chart-table th {
+    position: sticky;
+    top: 0;
+
+    color: var(--ink-secondary);
+    background: var(--chart-surface);
+
+    font-weight: 600;
+}
+
+.chart-table .is-numeric {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.visually-hidden {
+    position: absolute;
+
+    width: 1px;
+    height: 1px;
+
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+}
+
+@media (max-width: 900px) {
+    .statistics-dashboard__grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+@media (max-width: 600px) {
+    .statistics-dashboard__header {
+        flex-wrap: wrap;
+        padding: 0.5rem 1rem;
+    }
+
+    .statistics-dashboard__content {
+        padding: 1rem;
+    }
+
+    .dashboard-filters .filter-control {
+        flex: 1 1 100%;
+    }
+
+    .dashboard-filters__callsign {
+        flex: 1 1 100%;
+    }
+
+    .dashboard-filters__callsign .filter-control {
+        flex: 1;
+    }
+
+    .dashboard-filters__refresh {
+        margin-left: 0;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .chart-card__body {
+        transition: none;
+    }
+}

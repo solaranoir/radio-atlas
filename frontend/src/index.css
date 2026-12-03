@@ -591,3 +591,39 @@ select:focus-visible,
   margin: 0 0 0.5rem;
   font-size: 0.8rem;
 }
+
+/* View navigation */
+
+.app-nav {
+    display: flex;
+    gap: 0.25rem;
+
+    margin-left: auto;
+}
+
+.app-nav__link {
+    padding: 0.4rem 0.75rem;
+
+    border-radius: 0.4rem;
+
+    color: #8faac2;
+
+    font-size: 0.85rem;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.app-nav__link:hover {
+    color: #e7edf6;
+    background: #102132;
+}
+
+.app-nav__link[aria-current="page"] {
+    color: #e7edf6;
+    background: #152a40;
+}
+
+.app-nav__link:focus-visible {
+    outline: 2px solid #79c7ff;
+    outline-offset: 2px;
+}
