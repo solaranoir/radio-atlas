@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.domain import SpotObservation
 from app.ingestion.psk_reporter import run_psk_reporter_ingestion
+from app.ingestion.storage_guard import SpotStorageGuard
 from app.providers.base import ProviderObservation
 from app.providers.psk_reporter import PSKReporterProvider
 
@@ -142,3 +143,38 @@ def test_bulk_write_looks_up_provider_once_and_executes_once() -> None:
     assert len(rows) == 100
     assert all(row["provider_id"] == 7 and "provider" not in row for row in rows)
     session.commit.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_storage_guard_drops_batches_without_writing() -> None:
+    session = MagicMock(spec=Session)
+    provider = MagicMock(spec=PSKReporterProvider)
+    provider.stream.return_value = stream(150)
+    guard = MagicMock(spec=SpotStorageGuard)
+    guard.allows_writes.return_value = False
+    with (
+        patch("app.ingestion.psk_reporter.normalize_observation", side_effect=normalize),
+        patch("app.ingestion.psk_reporter.persist_spot_batch") as persist,
+        patch("app.ingestion.psk_reporter.psk_reporter_health") as health,
+    ):
+        await run_psk_reporter_ingestion(session, provider, storage_guard=guard)
+    assert guard.allows_writes.call_count == 2
+    persist.assert_not_called()
+    session.commit.assert_not_called()
+    health.record_success.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_storage_guard_that_allows_writes_stores_batches() -> None:
+    session = MagicMock(spec=Session)
+    provider = MagicMock(spec=PSKReporterProvider)
+    provider.stream.return_value = stream(3)
+    guard = MagicMock(spec=SpotStorageGuard)
+    guard.allows_writes.return_value = True
+    with (
+        patch("app.ingestion.psk_reporter.normalize_observation", side_effect=normalize),
+        patch("app.ingestion.psk_reporter.persist_spot_batch") as persist,
+    ):
+        await run_psk_reporter_ingestion(session, provider, storage_guard=guard)
+    persist.assert_called_once()
+    session.commit.assert_called_once()

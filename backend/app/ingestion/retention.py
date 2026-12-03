@@ -7,12 +7,19 @@ and kept forever. Replay of raw spots is limited to the retention window.
 
 Each expired UTC day is processed oldest-first as a self-contained unit:
 
-1. Rebuild that day's hourly and daily rollups from its raw spots and record
-   the day in ``spot_retention_days``, in one transaction. This also repairs
-   hours an earlier aggregation run missed (for example during a crash)
-   before their source data is gone.
-2. Delete the day's spots in bounded batches, committing each batch to keep
+1. Roll up each hour of the day that has no hourly rollup yet, one hour per
+   transaction. This repairs hours an earlier aggregation run missed (for
+   example during a crash) before their source data is gone. Hours the
+   hourly refresh already rolled up are not recomputed.
+2. Rebuild the day's daily rollup and record the day in
+   ``spot_retention_days``, in one transaction.
+3. Delete the day's spots in bounded batches, committing each batch to keep
    transactions, locks and WAL bursts small.
+
+Committing each hour separately matters on a small database: an hourly rollup
+of a busy hour can take minutes, and when a whole day was one transaction, a
+restart or dropped connection discarded all of it. Retention then never reached
+the delete step, raw spots piled up and the disk filled (November 2026).
 
 A day is rolled up at most once. An interrupted run resumes by deleting the
 remaining spots of an already-marked day without re-aggregating it. Spots
@@ -26,16 +33,16 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
-from sqlalchemy import CursorResult, delete, func, select
+from sqlalchemy import CursorResult, delete, distinct, func, select
 from sqlalchemy.orm import Session
 
 from app.analytics.aggregation.jobs import (
     floor_to_day,
     lock_rollup_day,
     run_daily_aggregation,
-    run_hourly_backfill,
+    run_hourly_aggregation,
 )
-from app.infrastructure.database.models import Spot, SpotRetentionDay
+from app.infrastructure.database.models import AnalyticsBandHourly, Spot, SpotRetentionDay
 from app.infrastructure.database.session import create_session
 from app.logging.logger import get_logger
 
@@ -72,23 +79,55 @@ def oldest_spot_time(
     return session.execute(query).scalar_one_or_none()
 
 
-def roll_up_day_once(session: Session, day_start: datetime) -> bool:
-    """Rebuild a day's rollups unless already done; returns True if rebuilt.
+def roll_up_missing_hours(session: Session, day_start: datetime) -> int:
+    """Roll up the day's hours that have no hourly rollup, committing each.
 
-    The marker row is added in the same transaction as the rollups, so a day
-    is either fully rolled up and marked, or neither. Once marked, the day is
-    never re-aggregated: its raw spots may already be partly deleted, and
+    Returns the number of hours aggregated. An hour with no spots produces no
+    rollup row, so it is aggregated again on every call; with no spots that is
+    one cheap index probe.
+    """
+
+    day_end = day_start + timedelta(days=1)
+    done = set(
+        session.scalars(
+            select(distinct(AnalyticsBandHourly.bucket_start)).where(
+                AnalyticsBandHourly.bucket_start >= day_start,
+                AnalyticsBandHourly.bucket_start < day_end,
+            )
+        )
+    )
+    aggregated = 0
+    hour = day_start
+    while hour < day_end:
+        if hour not in done:
+            run_hourly_aggregation(session, bucket_start=hour)
+            session.commit()
+            aggregated += 1
+        hour += timedelta(hours=1)
+    return aggregated
+
+
+def roll_up_day_once(session: Session, day_start: datetime) -> bool:
+    """Roll up a day unless already done; returns True if rolled up now.
+
+    Missing hours are committed one at a time first (idempotent upserts, so
+    an interrupted run just redoes the hours still missing). The daily rollup
+    and the marker row are then written in one transaction, so a day is either
+    fully rolled up and marked, or not marked. Once marked, the day is never
+    re-aggregated: its raw spots may already be partly deleted, and
     recomputing would overwrite the rollups with lower counts.
 
     The day lock is shared with the daily incremental refresh, so the two
-    never aggregate the same day concurrently.
+    never aggregate the same day's daily rollup concurrently.
     """
+
+    if session.get(SpotRetentionDay, day_start) is not None:
+        return False
+    roll_up_missing_hours(session, day_start)
 
     lock_rollup_day(session, day_start)
     if session.get(SpotRetentionDay, day_start) is not None:
         return False
-    day_end = day_start + timedelta(days=1)
-    run_hourly_backfill(session, start_time=day_start, end_time=day_end)
     run_daily_aggregation(session, bucket_start=day_start)
     session.add(SpotRetentionDay(day_start=day_start))
     return True

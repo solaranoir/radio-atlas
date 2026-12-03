@@ -1,4 +1,4 @@
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -8,6 +8,11 @@ from app.infrastructure.database.models import (
     SolarCondition,
     Spot,
 )
+
+# Only the newest row of these types keeps its ``data`` payload. The aurora
+# payload is NOAA's full OVATION grid (~340 KB); the app only ever reads the
+# latest one, and keeping every 5-minute grid stored 3.4 GB by November 2026.
+LATEST_PAYLOAD_ONLY_TYPES = frozenset({"aurora"})
 
 
 class ObservationPersistenceError(Exception):
@@ -74,6 +79,28 @@ def _persist_solar_condition(
     )
 
     session.execute(statement)
+
+    if observation.observation_type in LATEST_PAYLOAD_ONLY_TYPES:
+        _clear_older_payloads(session, provider_id, observation)
+
+
+def _clear_older_payloads(
+    session: Session,
+    provider_id: int,
+    observation: SolarObservation,
+) -> None:
+    """Drop the payload of rows older than this one; their value is kept."""
+
+    session.execute(
+        update(SolarCondition)
+        .where(
+            SolarCondition.provider_id == provider_id,
+            SolarCondition.observation_type == observation.observation_type,
+            SolarCondition.observed_at < observation.observed_at,
+            SolarCondition.data != {},
+        )
+        .values(data={})
+    )
 
 
 def _persist_spot(

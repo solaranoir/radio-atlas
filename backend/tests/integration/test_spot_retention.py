@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta
+from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
@@ -12,6 +13,7 @@ from app.infrastructure.database.models import (
     AnalyticsStationHourly,
     Provider,
     Spot,
+    SpotRetentionDay,
 )
 from app.ingestion.retention import roll_up_day_once, run_spot_retention
 from app.timeline.source import TimelineSource
@@ -186,3 +188,52 @@ def test_daily_refresh_does_not_overwrite_days_rolled_up_by_retention(
     run_daily_incremental_refresh(db_session, now=OLD_DAY_1 + timedelta(days=1, hours=1))
 
     assert _daily(db_session)[OLD_DAY_1] == 3
+
+
+def test_retention_keeps_hours_already_rolled_up(db_session: Session, provider: Provider) -> None:
+    rolled_up = OLD_DAY_1 + timedelta(hours=4)
+    missed = OLD_DAY_1 + timedelta(hours=9)
+    _add_spots(db_session, provider, [rolled_up, rolled_up + timedelta(minutes=1), missed])
+    # The hourly refresh already rolled up hour 4 (with its count at the time).
+    db_session.add(
+        AnalyticsBandHourly(
+            bucket_start=rolled_up,
+            band=BAND,
+            mode="FT8",
+            observation_count=7,
+            unique_sender_count=1,
+            unique_receiver_count=1,
+            snr_sample_count=0,
+        )
+    )
+    db_session.flush()
+
+    run_spot_retention(db_session, now=NOW, retention_days=14)
+
+    # Hour 4 is not recomputed; only the missed hour 9 is rolled up.
+    assert _hourly(db_session) == {rolled_up: 7, missed: 1}
+    assert _spot_count(db_session) == 0
+
+
+def test_hours_rolled_up_survive_a_failed_daily_rollup(
+    db_session: Session, provider: Provider
+) -> None:
+    times = [OLD_DAY_1 + timedelta(hours=h) for h in (2, 5)]
+    _add_spots(db_session, provider, times)
+
+    with (
+        patch("app.ingestion.retention.run_daily_aggregation", side_effect=RuntimeError("timeout")),
+        pytest.raises(RuntimeError),
+    ):
+        run_spot_retention(db_session, now=NOW, retention_days=14)
+
+    # Both hours were committed before the daily step failed; nothing was
+    # marked or deleted, so the next run finishes the day from raw spots.
+    assert _hourly(db_session) == {times[0]: 1, times[1]: 1}
+    assert db_session.get(SpotRetentionDay, OLD_DAY_1) is None
+    assert _spot_count(db_session) == 2
+
+    run_spot_retention(db_session, now=NOW, retention_days=14)
+
+    assert _daily(db_session) == {OLD_DAY_1: 2}
+    assert _spot_count(db_session) == 0

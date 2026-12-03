@@ -1,6 +1,6 @@
 import asyncio
 from collections.abc import Awaitable, Callable
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import ANY, AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -198,6 +198,7 @@ async def test_runtime_psk_job_uses_session() -> None:
     run_psk_ingestion.assert_awaited_once_with(
         job_session,
         psk_provider,
+        storage_guard=ANY,
     )
 
 

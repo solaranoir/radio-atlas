@@ -51,6 +51,16 @@ class Settings(BaseSettings):
     # 0 disables retention; otherwise at least MIN_SPOT_RETENTION_DAYS. The job
     # keeps N full UTC days plus the current day.
     radio_atlas_spot_retention_days: int = 14
+    # Stop storing new spots while the database is at least this many GB
+    # (0 disables). Rollups and retention keep running. See Render.md.
+    radio_atlas_spot_storage_limit_gb: float = 0
+
+    @field_validator("radio_atlas_spot_storage_limit_gb")
+    @classmethod
+    def require_non_negative(cls, value: float) -> float:
+        if value < 0:
+            raise ValueError("Must be 0 (disabled) or positive")
+        return value
 
     @field_validator("psk_reporter_mqtt_topics")
     @classmethod

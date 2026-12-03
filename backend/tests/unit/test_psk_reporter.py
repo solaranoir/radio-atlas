@@ -142,6 +142,14 @@ def test_psk_reporter_spot_accepts_optional_fields_missing() -> None:
     assert spot.band is None
 
 
+@pytest.mark.parametrize("observed_at", [0, 946_684_799])
+def test_psk_reporter_spot_rejects_zero_or_pre_2000_time(observed_at: int) -> None:
+    payload = {"sq": 1, "md": "FT8", "t": observed_at, "sc": "EA5JLN", "rc": "DL4JC"}
+
+    with pytest.raises(ValidationError):
+        PSKReporterSpot.from_mqtt_payload(payload)
+
+
 def test_psk_reporter_spot_normalizes() -> None:
     spot = PSKReporterSpot(
         sequence_number=71869170759,
