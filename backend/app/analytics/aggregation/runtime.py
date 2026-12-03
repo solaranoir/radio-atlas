@@ -5,20 +5,32 @@ from datetime import UTC, datetime
 from sqlalchemy.orm import Session
 
 from app.analytics.aggregation.jobs import (
+    AggregationCounts,
     run_daily_incremental_refresh,
     run_hourly_incremental_refresh,
 )
-from app.analytics.aggregation.scheduler import run_aggregation_schedules
+from app.analytics.aggregation.scheduler import (
+    DAILY_AGGREGATION_INTERVAL_SECONDS,
+    HOURLY_AGGREGATION_INTERVAL_SECONDS,
+    run_aggregation_schedules,
+)
 from app.analytics.anomalies.runtime import run_anomaly_scoring, run_baseline_refresh
 from app.config import get_settings
 from app.infrastructure.database.session import create_session
+from app.logging.jobs import job_run
 from app.logging.logger import get_logger
 
 logger = get_logger(__name__)
 
 
+_INTERVALS = {
+    "hourly": HOURLY_AGGREGATION_INTERVAL_SECONDS,
+    "daily": DAILY_AGGREGATION_INTERVAL_SECONDS,
+}
+
+
 def _run_refresh(
-    refresh: Callable[..., None],
+    refresh: Callable[..., AggregationCounts],
     *,
     job_name: str,
 ) -> None:
@@ -31,23 +43,26 @@ def _run_refresh(
 
     with create_session() as session:
         try:
-            refresh(session, now=datetime.now(UTC))
-            session.commit()
+            with job_run(
+                logger,
+                f"aggregation.{job_name}",
+                operation="aggregation",
+                retry_in_seconds=_INTERVALS[job_name],
+            ) as run:
+                counts = refresh(session, now=datetime.now(UTC))
+                run.record(**counts.as_log_fields())
+                session.commit()
         except Exception:
+            # job_run has logged the failure.
             session.rollback()
-            logger.error(
-                "Aggregation job failed; will retry on next schedule",
-                extra={"operation": "aggregation", "job": job_name},
-                exc_info=True,
-            )
 
 
-def _hourly(session: Session, *, now: datetime) -> None:
-    run_hourly_incremental_refresh(session, now=now)
+def _hourly(session: Session, *, now: datetime) -> AggregationCounts:
+    return run_hourly_incremental_refresh(session, now=now)
 
 
-def _daily(session: Session, *, now: datetime) -> None:
-    run_daily_incremental_refresh(session, now=now)
+def _daily(session: Session, *, now: datetime) -> AggregationCounts:
+    return run_daily_incremental_refresh(session, now=now)
 
 
 async def run_hourly_job() -> None:

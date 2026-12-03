@@ -13,6 +13,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy.orm import Session
 
 from app.infrastructure.database.session import create_session
+from app.logging.jobs import job_run
 from app.logging.logger import get_logger
 from app.replay.session.persistence import delete_replay_sessions_updated_before
 
@@ -48,25 +49,23 @@ def run_replay_cleanup_job(
 
     with session_factory() as session:
         try:
-            deleted = cleanup_expired_replay_sessions(
-                session,
-                now=now or datetime.now(UTC),
+            with job_run(
+                logger,
+                "replay.cleanup",
+                operation="replay_cleanup",
+                retry_in_seconds=REPLAY_CLEANUP_INTERVAL_SECONDS,
                 ttl_seconds=ttl_seconds,
-            )
-            session.commit()
+            ) as run:
+                deleted = cleanup_expired_replay_sessions(
+                    session,
+                    now=now or datetime.now(UTC),
+                    ttl_seconds=ttl_seconds,
+                )
+                run.record(record_count=deleted)
+                session.commit()
         except Exception:
+            # job_run has logged the failure.
             session.rollback()
-            logger.error(
-                "Replay session cleanup failed; will retry on next schedule",
-                extra={"operation": "replay_cleanup"},
-                exc_info=True,
-            )
-            return
-
-    logger.info(
-        "Expired replay sessions deleted",
-        extra={"operation": "replay_cleanup", "record_count": deleted},
-    )
 
 
 async def run_replay_cleanup_runtime(
