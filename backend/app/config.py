@@ -1,7 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import field_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
@@ -39,7 +39,8 @@ class Settings(BaseSettings):
     radio_atlas_log_level: str = "INFO"
     radio_atlas_database_url: str
     radio_atlas_redis_url: str = "redis://localhost:6379/0"
-    radio_atlas_replay_session_ttl_seconds: int = 86400
+    # Replay sessions idle this long are deleted by the worker (hourly).
+    radio_atlas_replay_session_ttl_seconds: int = Field(default=86400, gt=0)
     noaa_base_url: str = "https://services.swpc.noaa.gov"
     psk_reporter_base_url: str = ""
     psk_reporter_mqtt_host: str = "mqtt.pskreporter.info"

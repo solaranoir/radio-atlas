@@ -245,3 +245,32 @@ def test_concurrent_replay_sessions_are_isolated_and_persisted(
         f"sessions_per_s={count / duration:.3f} lifecycle_p95_s={p95:.3f} "
         f"lifecycle_max_s={max(latencies):.3f}"
     )
+
+
+def test_invalid_requests_are_rejected_without_changing_the_session(
+    replay_api: tuple[TestClient, Engine, list[str]],
+) -> None:
+    client, _, ids = replay_api
+
+    empty = client.post(BASE, json={"start_time": END.isoformat(), "end_time": START.isoformat()})
+    assert empty.status_code == 422
+    assert empty.json()["error"]["code"] == "invalid_replay_request"
+
+    created = client.post(BASE, json={"start_time": START.isoformat(), "end_time": END.isoformat()})
+    ids.append(created.json()["session_id"])
+    path = f"{BASE}/{ids[-1]}"
+
+    outside = client.patch(
+        path, json={"action": "seek", "position": (END + timedelta(minutes=1)).isoformat()}
+    )
+    assert outside.status_code == 422
+    assert outside.json()["error"]["message"] == "position must be within replay window"
+
+    stopped = client.patch(path, json={"action": "speed", "speed": 0})
+    assert stopped.status_code == 422
+    assert stopped.json()["error"]["message"] == "playback speed must be greater than zero"
+
+    # The rejected requests left the stored session as created.
+    session = client.get(path).json()
+    assert session["position"] == created.json()["position"]
+    assert session["speed"] == 1.0

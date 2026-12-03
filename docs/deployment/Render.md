@@ -16,7 +16,7 @@ A new database contains no local history. Let ingestion accumulate observations 
 
 ## Runtime constraints
 
-The updated Blueprint runs ingestion and aggregation in a dedicated single worker and disables them inside the API. Keep one worker instance until distributed scheduling coordination exists. See Ingestion_4_6.md for cutover instructions. Rolling deploys can briefly overlap instances; monitor ingestion and idempotent rollups. Review storage growth as data accumulates.
+The updated Blueprint runs ingestion and aggregation in a dedicated single worker and disables them inside the API. Keep one worker instance until distributed scheduling coordination exists. The worker also deletes replay sessions idle for longer than `RADIO_ATLAS_REPLAY_SESSION_TTL_SECONDS` (default 24 hours) once an hour; a session that is playing stays current because each stream tick updates it. See Ingestion_4_6.md for cutover instructions. Rolling deploys can briefly overlap instances; monitor ingestion and idempotent rollups. Review storage growth as data accumulates.
 
 ## Spot retention and MQTT topics
 

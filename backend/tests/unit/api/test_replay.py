@@ -451,3 +451,40 @@ def test_replay_websocket_streams_playback_tick() -> None:
             }
         ],
     }
+
+
+@pytest.mark.parametrize(
+    ("method", "call", "body", "message"),
+    [
+        (
+            "post",
+            "create_session",
+            {"start_time": "2026-09-01T11:00:00Z", "end_time": "2026-09-01T10:00:00Z"},
+            "start_time must be before end_time",
+        ),
+        (
+            "patch",
+            "seek_session",
+            {"action": "seek", "position": "2026-09-02T00:00:00Z"},
+            "position must be within replay window",
+        ),
+        (
+            "patch",
+            "set_session_speed",
+            {"action": "speed", "speed": 0},
+            "playback speed must be greater than zero",
+        ),
+    ],
+)
+def test_invalid_replay_requests_return_422(
+    method: str, call: str, body: dict[str, object], message: str
+) -> None:
+    service = Mock(spec=ReplaySessionService)
+    getattr(service, call).side_effect = ValueError(message)
+    client = _client(service)
+
+    url = "/api/v1/replay/sessions" + ("" if method == "post" else "/test-session")
+    response = getattr(client, method)(url, json=body)
+
+    assert response.status_code == 422
+    assert response.json() == {"error": {"code": "invalid_replay_request", "message": message}}
