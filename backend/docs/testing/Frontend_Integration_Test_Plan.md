@@ -102,10 +102,11 @@ Each request is delayed by 2.5 s in the browser (`tests/e2e/slowNetwork.e2e.spec
 
 ## Gaps
 
-- **CI runs no frontend checks.** The only workflow is Backend CI, so lint,
-  build, Vitest, e2e and visual tests run only when someone runs them in
-  Docker or locally. This is the largest gap; a frontend CI job (lint, build
-  and Vitest, then Playwright e2e, about 1.5 minutes) would close it.
+- **Visual tests are not in CI.** Frontend CI (`.github/workflows/frontend.yml`)
+  runs lint, build, Vitest and the e2e tests on every change under
+  `frontend/`, but not the visual tests. Their baselines need refreshing
+  (`npm run test:visual:update`, after confirming the current rendering is
+  expected) before they can run in CI.
 - **No full-stack browser test.** The e2e tests mock the API and the replay
   stream, so a mismatch between the frontend and the real backend contract
   would not fail them. Backend API tests and frontend client tests cover each
@@ -113,8 +114,6 @@ Each request is delayed by 2.5 s in the browser (`tests/e2e/slowNetwork.e2e.spec
 - **Chromium only.** Firefox and Safari are not tested.
 - **Slow network is simulated with per-request delays**, not bandwidth or
   packet loss, so large responses are not slowed in proportion to their size.
-- **Visual baselines need refreshing** (`npm run test:visual:update`) after
-  confirming the current rendering is expected.
 - **Known accessibility issue:** the dashboard's Band and Mode selects include
   their option text in the accessible name (the FilterSelect label issue).
 
@@ -129,6 +128,9 @@ docker compose -f docker-compose.frontend-tests.yml run --build --rm tests
 # Browser end-to-end tests, including replay and slow-network specs
 docker compose -f docker-compose.frontend-e2e.yml run --build --rm e2e
 ```
+
+Frontend CI runs the same checks (`npm run test:ci`, then `npm run test:e2e`
+with retries off) on pull requests that touch `frontend/`.
 
 Without Docker, from `frontend/`: `npm run lint`, `npm run build`,
 `npm run test:coverage`, `npm run test:e2e`, `npm run test:visual`.

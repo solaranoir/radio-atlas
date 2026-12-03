@@ -36,6 +36,84 @@ queries are issued. Missing rollups cannot establish completeness, so their
 `aggregation_status` remains `unknown`. Raw-only output uses `not_applicable`.
 No new database migration, dependency, or configuration is required.
 
+## Response
+
+Captured from the API running against synthetic data: three hours at hour
+resolution, with the busiest hour marked as an activity peak.
+
+```sh
+curl 'http://localhost:8000/api/v1/timeline?start_time=2026-11-29T00:00:00Z&end_time=2026-11-29T03:00:00Z&resolution=hour&max_buckets=3&event_limit=2'
+```
+
+```json
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-03T20:42:13.327039Z",
+  "history": {
+    "start_time": "2026-10-31T15:00:00Z",
+    "end_time": "2026-11-29T02:58:00.000001Z"
+  },
+  "start_time": "2026-11-29T00:00:00Z",
+  "end_time": "2026-11-29T03:00:00Z",
+  "source_resolution": "hour",
+  "bucket_seconds": 3600,
+  "density_coverage": "band_resolved_observations",
+  "aggregation_status": "unknown",
+  "buckets": [
+    {
+      "start_time": "2026-11-29T00:00:00Z",
+      "end_time": "2026-11-29T01:00:00Z",
+      "observation_count": 24,
+      "normalized_density": 0.4
+    },
+    {
+      "start_time": "2026-11-29T01:00:00Z",
+      "end_time": "2026-11-29T02:00:00Z",
+      "observation_count": 60,
+      "normalized_density": 1.0
+    },
+    {
+      "start_time": "2026-11-29T02:00:00Z",
+      "end_time": "2026-11-29T03:00:00Z",
+      "observation_count": 30,
+      "normalized_density": 0.5
+    }
+  ],
+  "events": [
+    {
+      "id": "activity:band_resolved_observations:3600:2026-11-29T01:00:00+00:00:2026-11-29T02:00:00+00:00",
+      "event_type": "activity_peak",
+      "source": "timeline_activity",
+      "start_time": "2026-11-29T01:00:00Z",
+      "end_time": "2026-11-29T02:00:00Z",
+      "severity": "info",
+      "label": "Elevated radio activity",
+      "observation_count": 60,
+      "metadata": {}
+    }
+  ],
+  "next_event_cursor": null
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `schema_version` | Always 1 |
+| `history` | Range of all stored data: from the oldest raw spot or rollup bucket to just after the newest one. `end_time` is exclusive, hence the extra microsecond. Rollups outlive raw spots, so history reaches back further than the retention window. |
+| `start_time`, `end_time` | The range returned: the request's bounds, or `history` when they were omitted |
+| `source_resolution` | Data the counts came from: `minute` (raw spots), `hour` or `day` (rollups) |
+| `bucket_seconds` | Actual bucket width; the last bucket can be shorter |
+| `density_coverage` | `all_observations` (raw spots, including spots without a band) or `band_resolved_observations` (rollups, which skip spots without a band) |
+| `aggregation_status` | `unknown` for rollup data, since missing rollups can't be told from quiet hours; `not_applicable` for raw data |
+| `buckets[].normalized_density` | `observation_count` divided by the largest count in the response, 0–1 |
+| `events` | Activity peaks, oldest first, at most `event_limit` per page |
+| `next_event_cursor` | Pass back as `event_cursor` for the next page of events; null on the last page |
+
+Timeline events are activity peaks computed from the counts. Anomaly events
+are separate: fetch them from `GET /api/v1/anomalies` with the same range
+([Anomaly API](./Anomaly_API.md)), as the frontend does for the timeline's
+anomaly lane.
+
 ## Events and continuation
 
 Activity peaks are informative interval markers, not anomaly classifications.
@@ -51,7 +129,7 @@ credentials or authorization tokens.
 
 Empty history with omitted bounds returns null range/width/source metadata,
 empty arrays, and no cursor. Explicit ranges on empty history return zero
-buckets. Refer to the design document for the complete JSON example.
+buckets.
 
 | HTTP status | Meaning |
 | --- | --- |
@@ -62,5 +140,5 @@ buckets. Refer to the design document for the complete JSON example.
 | 500 | Source counts exceed the safe JSON integer range or response validation fails |
 
 Errors follow `{"error":{"code":"...","message":"..."}}`; query validation
-also provides details. The endpoint reads timeline state and does not seek,
-play, or pause replay. The frontend integration remains Story 4.3.
+also provides details. The endpoint only reads history; to play it back, create
+a replay session ([Replay API](./Replay_API.md)).
