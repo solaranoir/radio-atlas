@@ -1,59 +1,87 @@
-# Phase 3 Story 3.5: replay engine verification
+# Replay Engine Test Plan
 
-Acceptance criterion: replay tests pass. Run the commands below before declaring the
-story verified; authoring tests alone does not meet the acceptance criterion.
+Phase 3 Story 7.2, updating the Story 3.5 verification plan. Covers replay
+sessions (state, persistence, expiry), the WebSocket stream that plays them,
+and the REST API. The flows are diagrammed in
+[`Analytics_Replay_Sequence_Diagrams.md`](../../../docs/architecture/Analytics_Replay_Sequence_Diagrams.md#replay-session-lifecycle);
+the design is in [`Replay_Architecture.md`](../architecture/Replay_Architecture.md).
+The timeline UI that drives replay is covered by
+[`Frontend_Integration_Test_Plan.md`](./Frontend_Integration_Test_Plan.md).
 
-## Coverage and evidence
+## Scope
 
-| Requirement | Existing coverage | Added coverage |
-| --- | --- | --- |
-| State machine | Basic transitions, invalid windows, idempotent controls | Full state/seek boundary matrix; rejected seeks leave all fields unchanged; completed advances are no-ops |
-| Session lifecycle | Mocked service/API tests; repository round trips | POST/PATCH/GET with real PostgreSQL and independent sessions, committed updates, completion/restart, expiry visible as HTTP 404 |
-| Varying speeds | Single 2x advancement | Fractional ticks at 0.25x–16x, changes during playback, pause/resume, real persisted advancement and WebSocket frames at 0.5x/1x/2x |
-| Seek accuracy | Basic within/outside-window checks | Microsecond precision, inclusive seek endpoints, one microsecond outside bounds, persisted precision and state |
-| Streaming | Mocked route frames; isolated paging tests | Real seeded database queries through WebSocket; half-open frames neither duplicate boundaries nor emit the end timestamp |
-| Concurrent sessions | None | 32 independent HTTP lifecycles across 8 workers, unique IDs, per-session speeds/positions, committed row counts and latency output |
+| Area | Code |
+|---|---|
+| Session state machine | `app/replay/session/models.py` |
+| Service and persistence | `app/replay/session/service.py`, `persistence.py` |
+| Expiry | `app/replay/session/expiry.py` |
+| Streaming | `app/replay/streaming/tick.py`, `coordinator.py`, `prefetch.py`, `source.py`, `queries.py` |
+| API | `app/api/routes/replay.py`: `POST/GET/PATCH /api/v1/replay/sessions`, WebSocket `/sessions/{id}/stream` |
 
-Fixtures use fixed historical timestamps and synthetic observations. UUIDs isolate database
-identities; assertions never depend on UUID values or real provider data. Only database
-connection provisioning and the WebSocket tick interval are overridden. Replay services,
-state models, PostgreSQL upserts, observation queries and streaming ticks remain real.
-The application ingestion lifespan is deliberately not started.
+## Risks
 
-## Isolated execution
+| Risk | Consequence | Guarded by |
+|---|---|---|
+| Invalid transitions (play after completion, seek out of window) | Stuck or corrupt sessions, or 500 errors | State and seek boundary matrix; 422 API tests |
+| A rejected request changes the session | Position or speed silently altered | Atomic rejected-seek and rejected-speed tests |
+| Fractional speed or long playback drifts | Replay ends early or late | Fractional-tick accumulation tests at 0.25x–16x |
+| Window edges duplicated or skipped | Reports shown twice or missing | Half-open window tests through the real WebSocket |
+| Several reports at the same timestamp across a page boundary | Reports lost between pages | Keyset pagination on equal timestamps |
+| Stale prefetched page used after a seek | Reports from the old position | Prefetch-cleared-on-seek tests |
+| State held in one API process | Sessions break across instances or restarts | Lifecycle across independent database sessions |
+| Sessions interfere with each other | Wrong positions or speeds | 32 concurrent lifecycles |
+| Sessions never cleaned up | `replay_sessions` grows without bound | Expiry and cleanup-job tests |
 
-From the repository root, provide test PostgreSQL settings through the existing
-`.env.example`; do not point these tests at a shared database. The new lifecycle fixture
-requires the database name `radio_atlas_replay_test`. The standalone Compose file exposes
-no host ports and uses a PostgreSQL tmpfs, separate from the development stack.
+## Test inventory
 
-Backend CI provisions its disposable PostgreSQL service with the same
-`radio_atlas_replay_test` database name. The service configuration, health check, and
-`RADIO_ATLAS_DATABASE_URL` must agree; the lifecycle fixture rejects other names before
-executing operations that commit or expire sessions.
+| Requirement | Tests |
+|---|---|
+| Sessions start paused at the start; empty or reversed windows rejected | `tests/unit/replay/session/test_models.py` |
+| Play, pause, seek, speed and completion transitions; repeated controls are no-ops that keep `updated_at` | `test_models.py` |
+| Seek boundaries: microsecond precision, inclusive ends, one microsecond outside rejected, rejected seek changes nothing | `tests/unit/replay/session/test_playback_matrix.py` |
+| Fractional ticks finish exactly at the end; speed, pause and resume affect only later ticks | `test_playback_matrix.py` |
+| Advance moves `elapsed x speed`, clamps at the end and completes; negative elapsed and non-positive or NaN speed rejected | `test_models.py` |
+| Service loads, updates, persists and commits each action | `tests/unit/replay/session/test_service.py` |
+| Upsert, reload and delete-before-cutoff against PostgreSQL | `tests/integration/replay/session/test_persistence.py` |
+| Expiry cutoff from the TTL; non-positive TTL rejected | `tests/unit/replay/session/test_expiry.py` |
+| Cleanup job deletes and commits, rolls back without raising on failure, runs at startup and then on the interval; the worker starts it with the configured TTL; the TTL setting must be positive | `test_expiry.py`, `tests/unit/ingestion/test_worker.py`, `tests/unit/test_ingestion_settings.py` |
+| Tick advances a playing session and fetches its window; paused sessions are not advanced; a deleted session ends the tick; a seek clears the prefetch | `tests/unit/replay/streaming/test_tick.py` |
+| Coordinator fetches every page in a window, clamps at the end, clears on seek | `tests/unit/replay/streaming/test_coordinator.py` |
+| Prefetcher buffers the next page and reuses it only for the same window and cursor | `tests/unit/replay/streaming/test_prefetch.py` |
+| Keyset paging, including equal timestamps across a page boundary; rollup activity buckets | `tests/unit/replay/streaming/test_source.py`; integration `tests/integration/replay/streaming/test_source.py` |
+| API: create 201, get and 404, each PATCH action, missing position or speed 400, unknown action 400; WebSocket accepts, closes 1008 for a missing session, streams a tick | `tests/unit/api/test_replay.py` |
+| Empty window, seek outside the window and speed <= 0 return 422 `invalid_replay_request`; against PostgreSQL, rejected requests leave the session unchanged | `test_replay.py`, `tests/integration/replay/test_lifecycle.py` |
+| Full HTTP lifecycle across independent database sessions at 0.25x–16x, completion and restart, expiry visible as 404 | `tests/integration/replay/test_lifecycle.py` |
+| Real WebSocket over seeded spots at 0.5x–2x: half-open frames, no duplicated boundary, end timestamp not emitted | `test_lifecycle.py` |
+| 32 concurrent sessions across 8 workers stay isolated and persisted | `test_lifecycle.py` |
+
+## Gaps
+
+- **Two sockets on one session advance it twice per second.** Each WebSocket
+  runs its own tick loop against the stored session. The frontend opens one
+  socket per session, so this does not happen in practice, but no test pins
+  the behaviour either way.
+- **Deployed capacity is not measured.** The concurrent sample uses in-process
+  ASGI requests. It does not measure network latency, Uvicorn capacity or many
+  simultaneous WebSockets.
+- **Frames have no sequence number.** Ordering relies on one socket per
+  session; the client discards frames outside the session window or during a
+  pending seek (frontend tests cover that side).
+
+## How to run
+
+The replay tests use the disposable `radio_atlas_replay_test` database; the
+lifecycle fixture refuses any other database name because it commits and
+expires sessions. Do not run them with pytest-xdist: expiry deletes every stale
+session in the database.
 
 ```sh
-docker compose --env-file .env.example -p radio-atlas-story35 \
-  -f docker-compose.replay-tests.yml build tests
-docker compose --env-file .env.example -p radio-atlas-story35 \
-  -f docker-compose.replay-tests.yml run --rm tests
-docker compose --env-file .env.example -p radio-atlas-story35 \
-  -f docker-compose.replay-tests.yml run --rm tests \
-  ruff format --check tests/integration/replay/test_lifecycle.py \
-  tests/unit/replay/session/test_playback_matrix.py
-docker compose --env-file .env.example -p radio-atlas-story35 \
-  -f docker-compose.replay-tests.yml run --rm tests \
-  ruff check tests/integration/replay/test_lifecycle.py \
-  tests/unit/replay/session/test_playback_matrix.py
-docker compose --env-file .env.example -p radio-atlas-story35 \
-  -f docker-compose.replay-tests.yml down --volumes
+set -a; . ./.env.example; set +a
+docker compose -p radio-atlas-replay -f docker-compose.replay-tests.yml run --build --rm tests \
+  /bin/sh -ec 'alembic upgrade head && pytest -q --cov=app.replay --cov-report=term-missing --cov-fail-under=85 \
+    tests/unit/replay tests/unit/api/test_replay.py tests/integration/replay'
+docker compose -p radio-atlas-replay -f docker-compose.replay-tests.yml down --volumes
 ```
-
-The default test command runs `alembic upgrade head` before unit, repository, API and
-integration replay tests, and requires at least 85% statement coverage of `app.replay`.
-This exercises the actual migration chain against a clean PostgreSQL instance. Backend
-dependencies are installed only in the image. The bind mount also exposes current
-migrations, avoiding stale migration files baked into an earlier image.
 
 For a larger independent-session load sample:
 
@@ -73,40 +101,13 @@ before establishing a reproducible baseline. Session counts are bounded to 1–1
 workers to 1–64. Do not run these integration tests with pytest-xdist: expiry operates on
 all stale sessions in the disposable database.
 
-## Lifecycle and streaming sequence
+## Exit criteria
 
-```mermaid
-sequenceDiagram
-    participant Test
-    participant API
-    participant Service
-    participant DB as PostgreSQL
-    Test->>API: POST historical window
-    API->>Service: create_session
-    Service->>DB: INSERT replay_sessions + COMMIT
-    API-->>Test: 201 paused, session ID
-    Test->>API: PATCH speed, seek, play
-    API->>Service: validate and transition
-    Service->>DB: UPSERT + COMMIT
-    Test->>API: WebSocket connect
-    API->>DB: load persisted session
-    API-->>Test: session message
-    loop playback ticks
-        API->>Service: advance by elapsed × speed
-        Service->>DB: persist position + COMMIT
-        API->>DB: observations in [old position, new position)
-        API-->>Test: observations and persisted position
-    end
-    Test->>API: GET session from independent connection
-    API->>DB: SELECT current state
-    API-->>Test: completed at end
-    Test->>Service: cleanup expired sessions
-    Service->>DB: DELETE stale sessions + COMMIT
-    Test->>API: GET expired session
-    API-->>Test: 404
-```
+- All tests above pass in Docker and in backend CI.
+- `app.replay` statement coverage stays at or above 85%.
+- Any change to the state machine adds a case to the boundary matrix.
 
-## Validation record
+## History: Story 3.5 validation record
 
 On 2026-10-03, Docker client discovery succeeded but server access failed:
 `permission denied while trying to connect to the docker API at

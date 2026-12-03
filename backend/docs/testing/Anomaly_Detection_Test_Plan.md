@@ -1,8 +1,37 @@
-# Anomaly Detection Tests (Phase 3 Story 5.5)
+# Anomaly Detection Test Plan
 
-Covers the baseline (Story 5.2), scoring (Story 5.3) and API (Story 5.4) code.
-Run the backend suite in the isolated docker environment as for any story. All
-anomaly tests are in the default run, with no extra markers.
+Phase 3 Story 7.2, extending the Story 5.5 test inventory. Covers baselines
+(Story 5.2), scoring and storage (Story 5.3) and the API (Story 5.4). The
+pipeline is diagrammed in
+[`Analytics_Replay_Sequence_Diagrams.md`](../../../docs/architecture/Analytics_Replay_Sequence_Diagrams.md#anomaly-detection-pipeline);
+the method is in [`Anomaly_Detection.md`](../architecture/Anomaly_Detection.md),
+[`Anomaly_Baselines.md`](../architecture/Anomaly_Baselines.md) and
+[`Anomaly_Scoring.md`](../architecture/Anomaly_Scoring.md). All anomaly tests
+run in the default backend suite, with no extra markers.
+
+## Scope
+
+| Area | Code |
+|---|---|
+| Baselines | `app/analytics/anomalies/baseline.py`, `robust.py`, `service.py` |
+| Scoring and detection | `scoring.py`, `detection.py`, `config.py` |
+| Storage | `persistence.py` (baseline sets, event replacement) |
+| Scheduling | `runtime.py` (hourly and daily scoring, daily baseline refresh) |
+| API and source links | `app/api/routes/anomalies.py`, `sources.py`, `queries.py` |
+| Evaluation tooling | `evaluation/`, `anomalies_cli.py` |
+
+## Risks
+
+| Risk | Consequence | Guarded by |
+|---|---|---|
+| False positives on normal daily and weekly swings | Users stop trusting markers | Stable-data budget of 0.1 stored events per day |
+| Outages scored as activity drops | Fake "blackout" events | Outage hours never scored |
+| Partial ingestion looks like a global drop | Fake all-band events | Ingestion gate (suppresses true all-band drops too, #102) |
+| A day included in its own baseline | Events hidden by their own data | Score-before-refresh ordering; causality test |
+| Rescoring duplicates events, or a run without baselines erases them | Duplicate or vanished markers | Idempotent rescoring with stable IDs; missing-baseline test |
+| Late data no longer supports an event | Stale markers stay | Late-data-removes-event test |
+| Event linked to the wrong spots or readings | Misleading detail popovers | Source-link API tests |
+| Thresholds not calibrated on real data | Real openings missed or over-flagged | Sensitivity table below; real-data run pending (#98, #99) |
 
 ## Inventory
 
@@ -76,3 +105,32 @@ excluded from both numbers because they come from domain thresholds. Kp storm
 windows treat each reading as covering the next three hours, so with the
 1-minute Kp feed the windows run up to three hours past the last storm-level
 reading.
+
+## Gaps
+
+- **Not calibrated on real data.** Sensitivity is measured on synthetic data
+  only. The real-data run above is pending until enough history has
+  accumulated (#98, #99). Anomalies stay disabled in production until then.
+- **True all-band drops are suppressed** by the ingestion gate; they can't yet
+  be told apart from partial ingestion (#102).
+- **Volume is not tested.** Scoring reads the rollups for a three-hour window;
+  its cost at production volume is not measured in CI.
+
+## How to run
+
+```sh
+set -a; . ./.env.example; set +a
+docker compose -p radio-atlas-anomalies -f docker-compose.replay-tests.yml run --build --rm tests \
+  /bin/sh -ec 'alembic upgrade head && pytest -q tests/unit/analytics/anomalies tests/unit/api/test_anomalies.py \
+    tests/integration/analytics/test_anomaly_baselines.py tests/integration/analytics/test_anomaly_detection.py \
+    tests/integration/analytics/test_anomaly_api.py tests/integration/analytics/test_anomaly_evaluation_source.py'
+docker compose -p radio-atlas-anomalies -f docker-compose.replay-tests.yml down --volumes
+```
+
+## Exit criteria
+
+- All tests above pass in Docker and in backend CI.
+- The stable-data budget and the known-event scenarios keep passing after any
+  change to `config.py` thresholds, which also bumps the detector version.
+- Before enabling anomalies in production: the real-data run reports recall on
+  known events and a false-positive rate within the budget.
