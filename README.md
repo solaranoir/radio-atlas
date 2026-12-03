@@ -241,7 +241,7 @@ expected.
 
 - **Product:** [requirements](plan_requirements/) and phase plans ([Phase 1](Phase1_tasks.md), [Phase 2](Phase2_tasks.md))
 - **Decisions:** [Architecture Decision Records](docs/adr/README.md)
-- **Architecture:** [globe](docs/architecture/Globe_Architecture.md), [layers](docs/architecture/Layer_Architecture.md), [components](docs/architecture/Component_Diagrams.md), [sequences](docs/architecture/Sequence_Diagrams.md), [Phase 2 review notes](docs/architecture/Phase_2_Review_Notes.md) and [backend](backend/docs/)
+- **Architecture:** [globe](docs/architecture/Globe_Architecture.md), [layers](docs/architecture/Layer_Architecture.md), [components](docs/architecture/Component_Diagrams.md), [sequences](docs/architecture/Sequence_Diagrams.md), [analytics and replay sequences](docs/architecture/Analytics_Replay_Sequence_Diagrams.md), [Phase 2 review notes](docs/architecture/Phase_2_Review_Notes.md) and [backend](backend/docs/)
 - **UX:** [animation specification](docs/ux/Animation_Specification.md) and [UX docs](docs/ux/)
 - **Operations:** [local development](docs/development/LOCAL_DEVELOPMENT.md) and [Render deployment](docs/deployment/Render.md)
 
