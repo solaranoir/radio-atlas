@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -78,3 +78,25 @@ def delete_replay_sessions_updated_before(
     deleted_session_ids = db.scalars(statement).all()
 
     return len(deleted_session_ids)
+
+
+def count_replay_sessions(
+    db: Session,
+    *,
+    updated_since: datetime,
+) -> tuple[dict[str, int], int]:
+    """Stored sessions by state, and how many were updated at or after ``updated_since``.
+
+    A playing session with an open stream is updated every second, and a
+    session being controlled is updated on each request, so a recent
+    ``updated_at`` means the session is in use.
+    """
+
+    by_state = {
+        state: count
+        for state, count in db.execute(
+            select(ReplaySessionRecord.state, func.count()).group_by(ReplaySessionRecord.state)
+        ).all()
+    }
+    recent = db.scalar(select(func.count()).where(ReplaySessionRecord.updated_at >= updated_since))
+    return {state.value: by_state.get(state.value, 0) for state in ReplayState}, recent or 0

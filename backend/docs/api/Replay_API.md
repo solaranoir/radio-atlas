@@ -173,7 +173,7 @@ Things clients should know:
 - **One socket per session.** Each open socket advances the session, so two
   sockets on one session play it at twice the speed.
 - **Closing.** An unknown session id is accepted and then closed with code
-  1008. If the session expires while a socket is open, the socket stays open
+  1008. An unexpected server error closes the socket with 1011. If the session expires while a socket is open, the socket stays open
   but sends nothing more. Reconnect, or create a new session, after a 404 on
   any control request.
 
@@ -193,3 +193,9 @@ Things clients should know:
 The 404 and 400 responses use FastAPI's default `{"detail": ...}` body rather
 than the `{"error": {...}}` envelope the other endpoints use. A rejected
 request never changes the session.
+
+## Monitoring
+
+`GET /health/replay` reports open streams, stored and active sessions, frame
+latency and error rates, and returns 503 when replay is unhealthy. See
+[`Replay_Monitoring.md`](../architecture/Replay_Monitoring.md).
