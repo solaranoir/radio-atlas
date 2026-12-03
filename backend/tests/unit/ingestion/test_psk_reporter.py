@@ -1,6 +1,6 @@
 import asyncio
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.domain import SpotObservation
 from app.ingestion.psk_reporter import run_psk_reporter_ingestion
+from app.ingestion.storage_guard import SpotStorageGuard
 from app.providers.base import ProviderObservation
 from app.providers.psk_reporter import PSKReporterProvider
 
@@ -142,3 +143,99 @@ def test_bulk_write_looks_up_provider_once_and_executes_once() -> None:
     assert len(rows) == 100
     assert all(row["provider_id"] == 7 and "provider" not in row for row in rows)
     session.commit.assert_not_called()
+
+
+def path_spot(sequence: int, seconds: int, receiver: str = "OTHER") -> SpotObservation:
+    return SpotObservation(
+        provider="psk_reporter",
+        sequence_number=sequence,
+        observed_at=datetime(2026, 1, 1, tzinfo=UTC) + timedelta(seconds=seconds),
+        sender_callsign="TEST",
+        receiver_callsign=receiver,
+        band="20m",
+        mode="FT8",
+    )
+
+
+@pytest.mark.asyncio
+async def test_thinning_keeps_first_spot_per_path_per_window() -> None:
+    session = MagicMock(spec=Session)
+    provider = MagicMock(spec=PSKReporterProvider)
+    spots = [
+        path_spot(1, 0),
+        path_spot(2, 15),  # same path, same 5-minute window: dropped
+        path_spot(3, 15, receiver="THIRD"),  # different path: kept
+        path_spot(4, 299),  # still the first window: dropped
+        path_spot(5, 300),  # next window: kept
+    ]
+    provider.stream.return_value = stream(len(spots))
+    with (
+        patch(
+            "app.ingestion.psk_reporter.normalize_observation",
+            side_effect=lambda raw: spots[raw.data["sequence_number"]],
+        ),
+        patch("app.ingestion.psk_reporter.persist_spot_batch") as persist,
+    ):
+        await run_psk_reporter_ingestion(session, provider, thin_seconds=300)
+    kept = [spot.sequence_number for spot in persist.call_args.args[1]]
+    assert kept == [1, 3, 5]
+
+
+@pytest.mark.asyncio
+async def test_without_thinning_every_distinct_spot_is_kept() -> None:
+    session = MagicMock(spec=Session)
+    provider = MagicMock(spec=PSKReporterProvider)
+    spots = [path_spot(1, 0), path_spot(2, 15)]
+    provider.stream.return_value = stream(len(spots))
+    with (
+        patch(
+            "app.ingestion.psk_reporter.normalize_observation",
+            side_effect=lambda raw: spots[raw.data["sequence_number"]],
+        ),
+        patch("app.ingestion.psk_reporter.persist_spot_batch") as persist,
+    ):
+        await run_psk_reporter_ingestion(session, provider)
+    assert len(persist.call_args.args[1]) == 2
+
+
+@pytest.mark.asyncio
+async def test_rejects_negative_thinning_window() -> None:
+    with pytest.raises(ValueError):
+        await run_psk_reporter_ingestion(
+            MagicMock(spec=Session), MagicMock(spec=PSKReporterProvider), thin_seconds=-1
+        )
+
+
+@pytest.mark.asyncio
+async def test_storage_guard_drops_batches_without_writing() -> None:
+    session = MagicMock(spec=Session)
+    provider = MagicMock(spec=PSKReporterProvider)
+    provider.stream.return_value = stream(150)
+    guard = MagicMock(spec=SpotStorageGuard)
+    guard.allows_writes.return_value = False
+    with (
+        patch("app.ingestion.psk_reporter.normalize_observation", side_effect=normalize),
+        patch("app.ingestion.psk_reporter.persist_spot_batch") as persist,
+        patch("app.ingestion.psk_reporter.psk_reporter_health") as health,
+    ):
+        await run_psk_reporter_ingestion(session, provider, storage_guard=guard)
+    assert guard.allows_writes.call_count == 2
+    persist.assert_not_called()
+    session.commit.assert_not_called()
+    health.record_success.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_storage_guard_that_allows_writes_stores_batches() -> None:
+    session = MagicMock(spec=Session)
+    provider = MagicMock(spec=PSKReporterProvider)
+    provider.stream.return_value = stream(3)
+    guard = MagicMock(spec=SpotStorageGuard)
+    guard.allows_writes.return_value = True
+    with (
+        patch("app.ingestion.psk_reporter.normalize_observation", side_effect=normalize),
+        patch("app.ingestion.psk_reporter.persist_spot_batch") as persist,
+    ):
+        await run_psk_reporter_ingestion(session, provider, storage_guard=guard)
+    persist.assert_called_once()
+    session.commit.assert_called_once()

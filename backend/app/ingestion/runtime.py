@@ -4,6 +4,7 @@ from app.ingestion.noaa import run_noaa_ingestion
 from app.ingestion.persistence import ensure_providers
 from app.ingestion.psk_reporter import run_psk_reporter_ingestion
 from app.ingestion.scheduler import run_ingestion_schedules
+from app.ingestion.storage_guard import SpotStorageGuard
 from app.providers.noaa import NOAAProvider
 from app.providers.psk_reporter import PSKReporterProvider
 
@@ -16,6 +17,8 @@ async def run_ingestion_runtime() -> None:
         port=settings.psk_reporter_mqtt_port,
         topics=settings.psk_reporter_mqtt_topics,
     )
+    # One guard for the worker's lifetime, so a reconnect does not reset it.
+    storage_guard = SpotStorageGuard(settings.radio_atlas_spot_storage_limit_gb)
 
     with create_session() as session:
         ensure_providers(session)
@@ -33,6 +36,8 @@ async def run_ingestion_runtime() -> None:
             await run_psk_reporter_ingestion(
                 session,
                 psk_reporter_provider,
+                thin_seconds=settings.radio_atlas_spot_thin_seconds,
+                storage_guard=storage_guard,
             )
 
     try:

@@ -100,12 +100,17 @@ class NormalizedPSKSpot(BaseModel):
     receiver_entity_id: int | None = None
 
 
+MIN_SPOT_TIMESTAMP = 946_684_800  # 2000-01-01T00:00:00Z
+
+
 class PSKReporterSpot(BaseModel):
     sequence_number: int = Field(gt=0)
     frequency_hz: int | None = Field(default=None, gt=0)
     mode: str
     snr_db: int | None = None
-    observed_at: int
+    # Unix seconds. A zero or pre-2000 time is a malformed report, not history;
+    # storing it created 1970 rollup buckets.
+    observed_at: int = Field(ge=MIN_SPOT_TIMESTAMP)
     transmitted_at: int | None = None
     sender_callsign: str
     sender_locator: str | None = None

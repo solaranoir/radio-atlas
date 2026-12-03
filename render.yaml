@@ -84,6 +84,16 @@ services:
       # 2026. Size together with diskSizeGB. See docs/deployment/Render.md.
       - key: RADIO_ATLAS_SPOT_RETENTION_DAYS
         value: "1"
+      # Keep one spot per sender, receiver, band and mode per 5 minutes. FT8
+      # repeats every 15 s, so this cuts raw volume while keeping every path.
+      # Without it, ~24 million spots/day outran rollups on the 0.1 CPU
+      # database and filled the disk (30 November 2026). See docs/deployment/Render.md.
+      - key: RADIO_ATLAS_SPOT_THIN_SECONDS
+        value: "300"
+      # Stop storing spots once the database reaches 30 GB of the 35 GB disk,
+      # so Render never suspends it. Clearing the pause needs an operator.
+      - key: RADIO_ATLAS_SPOT_STORAGE_LIMIT_GB
+        value: "30"
 
   - type: keyvalue
     name: radio-atlas-cache

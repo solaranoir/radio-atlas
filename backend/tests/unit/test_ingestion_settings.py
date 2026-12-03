@@ -48,3 +48,17 @@ def test_retention_rejects_negative_windows(days: int) -> None:
 
 def test_retention_minimum_is_one_day() -> None:
     assert MIN_SPOT_RETENTION_DAYS == 1
+
+
+def test_thinning_and_storage_limit_default_to_disabled() -> None:
+    settings = Settings(radio_atlas_database_url=DB)
+
+    assert settings.radio_atlas_spot_thin_seconds == 0
+    assert settings.radio_atlas_spot_storage_limit_gb == 0
+
+
+def test_thinning_and_storage_limit_reject_negative_values() -> None:
+    with pytest.raises(ValidationError):
+        Settings(radio_atlas_database_url=DB, radio_atlas_spot_thin_seconds=-1)
+    with pytest.raises(ValidationError):
+        Settings(radio_atlas_database_url=DB, radio_atlas_spot_storage_limit_gb=-1)
