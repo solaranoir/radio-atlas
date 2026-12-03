@@ -195,7 +195,7 @@ docker compose up --build     # stop with: docker compose down
 | Service | Address |
 | --- | --- |
 | FastAPI | `http://localhost:8000` |
-| OpenAPI documentation | `http://localhost:8000/docs` |
+| OpenAPI documentation | `http://localhost:8000/docs` (written reference: [`backend/docs/api`](backend/docs/api/README.md)) |
 | PostgreSQL | `localhost:5432` |
 | Redis | `localhost:6379` |
 
