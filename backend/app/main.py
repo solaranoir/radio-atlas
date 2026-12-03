@@ -18,7 +18,7 @@ from app.api.errors import (
     request_validation_error_handler,
     response_validation_error_handler,
 )
-from app.api.middleware import request_id_middleware
+from app.api.middleware import replay_metrics_middleware, request_id_middleware
 from app.api.router import api_router
 from app.api.routes.health import router as health_router
 from app.config import get_settings
@@ -72,6 +72,7 @@ def create_app() -> FastAPI:
     app.include_router(health_router)
 
     app.middleware("http")(request_id_middleware)
+    app.middleware("http")(replay_metrics_middleware)
 
     app.add_exception_handler(
         APIError,

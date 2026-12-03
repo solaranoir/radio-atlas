@@ -274,3 +274,50 @@ def test_invalid_requests_are_rejected_without_changing_the_session(
     session = client.get(path).json()
     assert session["position"] == created.json()["position"]
     assert session["speed"] == 1.0
+
+
+def test_replay_health_reports_real_streams_sessions_and_errors(
+    replay_api: tuple[TestClient, Engine, list[str]],
+) -> None:
+    client, _, ids = replay_api
+    created = client.post(
+        BASE,
+        json={
+            "start_time": START.isoformat(),
+            "end_time": (START + timedelta(seconds=1)).isoformat(),
+        },
+    )
+    session_id = created.json()["session_id"]
+    ids.append(session_id)
+    path = f"{BASE}/{session_id}"
+    client.patch(path, json={"action": "speed", "speed": 5})
+    client.patch(path, json={"action": "play"})
+    with (
+        patch("app.api.routes.replay.REPLAY_STREAM_TICK_INTERVAL", timedelta(milliseconds=100)),
+        client.websocket_connect(f"{path}/stream") as websocket,
+    ):
+        websocket.receive_json()
+        websocket.receive_json()
+        websocket.receive_json()
+    # Rejected and unknown-session requests are client errors, not failures.
+    client.patch(path, json={"action": "seek", "position": END.isoformat()})
+    client.get(f"{BASE}/{uuid4()}")
+
+    response = client.get("/health/replay")
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["status"] == "healthy"
+    assert body["open_streams"] == 0
+    assert body["frames"]["count"] == 2
+    assert body["frames"]["latency_max_ms"] >= 0
+    assert body["errors"] == {
+        "requests": 5,
+        "streams_opened": 1,
+        "client_errors": 2,
+        "server_errors": 0,
+        "stream_errors": 0,
+        "error_rate": 0.0,
+    }
+    assert body["sessions"]["by_state"]["completed"] >= 1
+    assert body["sessions"]["active"] >= 1

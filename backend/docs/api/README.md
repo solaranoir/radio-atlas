@@ -12,6 +12,7 @@ doesn't show.
 | `POST /replay/sessions`, `GET`/`PATCH /replay/sessions/{id}`, `WS /replay/sessions/{id}/stream` | [`Replay_API.md`](./Replay_API.md) |
 | `GET /timeline` | [`Timeline_API.md`](./Timeline_API.md) |
 | `GET /anomalies`, `/anomalies/{id}`, `/anomalies/{id}/observations` | [`Anomaly_API.md`](./Anomaly_API.md) |
+| `GET /health/replay` (not under `/api/v1`) | [`Replay_Monitoring.md`](../architecture/Replay_Monitoring.md) |
 | `GET /health`, `/health/noaa`, `/health/psk-reporter` (not under `/api/v1`) | OpenAPI only |
 
 ## Conventions

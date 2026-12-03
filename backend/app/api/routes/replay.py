@@ -1,4 +1,6 @@
 import asyncio
+import time
+from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
@@ -17,6 +19,8 @@ from app.api.dependencies import (
     get_replay_stream_coordinator,
 )
 from app.api.errors import APIError
+from app.logging.logger import get_logger
+from app.replay.monitoring import replay_monitor
 from app.replay.session.models import ReplaySession
 from app.replay.session.service import ReplaySessionService
 from app.replay.streaming.coordinator import ReplayStreamCoordinator
@@ -27,6 +31,7 @@ router = APIRouter(
     tags=["replay"],
 )
 REPLAY_STREAM_TICK_INTERVAL = timedelta(seconds=1)
+logger = get_logger(__name__)
 
 
 def _invalid_request(error: ValueError) -> APIError:
@@ -210,9 +215,37 @@ async def stream_replay_session(
     await websocket.accept()
 
     if replay_session is None:
+        # Counted like a 404 on a control request: normal after expiry.
+        replay_monitor.record_request(404)
         await websocket.close(code=1008)
         return
 
+    replay_monitor.stream_opened()
+    failed = False
+    try:
+        await _stream_frames(websocket, session_id, replay_session, service, coordinator)
+    except WebSocketDisconnect:
+        pass
+    except Exception:
+        failed = True
+        logger.error(
+            "Replay stream failed",
+            extra={"operation": "replay_stream", "session_id": session_id},
+            exc_info=True,
+        )
+        with suppress(Exception):
+            await websocket.close(code=1011)
+    finally:
+        replay_monitor.stream_closed(error=failed)
+
+
+async def _stream_frames(
+    websocket: WebSocket,
+    session_id: str,
+    replay_session: ReplaySession,
+    service: ReplaySessionService,
+    coordinator: ReplayStreamCoordinator,
+) -> None:
     await websocket.send_json(
         {
             "type": "session",
@@ -222,35 +255,38 @@ async def stream_replay_session(
         }
     )
     expected_position = replay_session.position
-    try:
-        while True:
-            await asyncio.sleep(REPLAY_STREAM_TICK_INTERVAL.total_seconds())
-            tick = run_replay_stream_tick(
-                session_id=session_id,
-                elapsed=REPLAY_STREAM_TICK_INTERVAL,
-                now=datetime.now(UTC),
-                service=service,
-                coordinator=coordinator,
-                expected_position=expected_position,
-            )
-            if tick is None:
-                continue
-            expected_position = tick.position
+    while True:
+        await asyncio.sleep(REPLAY_STREAM_TICK_INTERVAL.total_seconds())
+        tick_started = time.monotonic()
+        tick = run_replay_stream_tick(
+            session_id=session_id,
+            elapsed=REPLAY_STREAM_TICK_INTERVAL,
+            now=datetime.now(UTC),
+            service=service,
+            coordinator=coordinator,
+            expected_position=expected_position,
+        )
+        if tick is None:
+            continue
+        expected_position = tick.position
 
-            await websocket.send_json(
-                {
-                    "type": "observations",
-                    "session_id": session_id,
-                    "position": tick.position.isoformat(),
-                    "state": tick.state.value,
-                    "observations": [
-                        ReplayObservationResponse.model_validate(
-                            observation,
-                            from_attributes=True,
-                        ).model_dump(mode="json")
-                        for observation in tick.page.observations
-                    ],
-                }
-            )
-    except WebSocketDisconnect:
-        return
+        await websocket.send_json(
+            {
+                "type": "observations",
+                "session_id": session_id,
+                "position": tick.position.isoformat(),
+                "state": tick.state.value,
+                "observations": [
+                    ReplayObservationResponse.model_validate(
+                        observation,
+                        from_attributes=True,
+                    ).model_dump(mode="json")
+                    for observation in tick.page.observations
+                ],
+            }
+        )
+        # Advance, fetch, serialize and send: what playback waits on each second.
+        replay_monitor.record_frame(
+            time.monotonic() - tick_started,
+            len(tick.page.observations),
+        )
