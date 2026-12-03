@@ -16,6 +16,7 @@ from app.api.dependencies import (
     get_replay_session_service,
     get_replay_stream_coordinator,
 )
+from app.api.errors import APIError
 from app.replay.session.models import ReplaySession
 from app.replay.session.service import ReplaySessionService
 from app.replay.streaming.coordinator import ReplayStreamCoordinator
@@ -26,6 +27,15 @@ router = APIRouter(
     tags=["replay"],
 )
 REPLAY_STREAM_TICK_INTERVAL = timedelta(seconds=1)
+
+
+def _invalid_request(error: ValueError) -> APIError:
+    """A request the session model rejects (empty window, seek outside it, speed <= 0)."""
+    return APIError(
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        code="invalid_replay_request",
+        message=str(error),
+    )
 
 
 class CreateReplaySessionRequest(BaseModel):
@@ -82,11 +92,14 @@ def create_replay_session(
         Depends(get_replay_session_service),
     ],
 ) -> ReplaySession:
-    return service.create_session(
-        start_time=request.start_time,
-        end_time=request.end_time,
-        now=datetime.now(UTC),
-    )
+    try:
+        return service.create_session(
+            start_time=request.start_time,
+            end_time=request.end_time,
+            now=datetime.now(UTC),
+        )
+    except ValueError as error:
+        raise _invalid_request(error) from error
 
 
 @router.get(
@@ -140,11 +153,14 @@ def update_replay_session(
                 detail="Position is required for seek",
             )
 
-        replay_session = service.seek_session(
-            session_id,
-            position=request.position,
-            now=datetime.now(UTC),
-        )
+        try:
+            replay_session = service.seek_session(
+                session_id,
+                position=request.position,
+                now=datetime.now(UTC),
+            )
+        except ValueError as error:
+            raise _invalid_request(error) from error
     elif request.action == "speed":
         if request.speed is None:
             raise HTTPException(
@@ -152,11 +168,14 @@ def update_replay_session(
                 detail="Speed is required for speed change",
             )
 
-        replay_session = service.set_session_speed(
-            session_id,
-            speed=request.speed,
-            now=datetime.now(UTC),
-        )
+        try:
+            replay_session = service.set_session_speed(
+                session_id,
+                speed=request.speed,
+                now=datetime.now(UTC),
+            )
+        except ValueError as error:
+            raise _invalid_request(error) from error
     else:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

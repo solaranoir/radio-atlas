@@ -59,3 +59,9 @@ def test_storage_limit_defaults_to_disabled() -> None:
 def test_storage_limit_rejects_negative_values() -> None:
     with pytest.raises(ValidationError):
         Settings(radio_atlas_database_url=DB, radio_atlas_spot_storage_limit_gb=-1)
+
+
+@pytest.mark.parametrize("ttl", [0, -1])
+def test_replay_session_ttl_must_be_positive(ttl: int) -> None:
+    with pytest.raises(ValidationError):
+        Settings(radio_atlas_database_url=DB, radio_atlas_replay_session_ttl_seconds=ttl)
