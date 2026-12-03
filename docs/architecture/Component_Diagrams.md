@@ -13,7 +13,8 @@ For lower-level rendering lifecycle details, see
 
 ```mermaid
 flowchart TD
-    App[Application] --> Globe[GlobeRenderer]
+    App[Application] -->|"#/"| Globe[GlobeRenderer]
+    App -->|"#/statistics"| Dashboard[StatisticsDashboard]
 
     Globe --> Layout[GlobeLayout]
     Globe --> Filters[FilterPanel]
@@ -43,6 +44,30 @@ flowchart TD
 
 The React component tree owns application composition and user-facing state.
 `GlobeRenderingContext` owns the imperative WebGL subsystem.
+
+`App` renders one view, chosen by the URL hash (`useAppView`): the globe at
+`#/` or the statistics dashboard at `#/statistics`. `AppNav` in each view's
+header links between them. Leaving the globe unmounts it, which disposes the
+WebGL scene and returns replay to live.
+
+### Statistics dashboard
+
+```mermaid
+flowchart TD
+    Dashboard[StatisticsDashboard] --> Filters[DashboardFilters]
+    Dashboard --> Hook[useStatistics]
+    Hook -->|/statistics/bands| Bands[BandSections]
+    Hook -->|/statistics/stations?limit=15| Stations[StationSection]
+    Hook -->|/statistics/solar-correlation| Solar[SolarSection]
+    Bands --> Charts[LineChart / BarChart / ScatterChart in ChartCard]
+    Stations --> Charts
+    Solar --> Charts
+```
+
+One filter row scopes every chart. `useStatistics` loads the three endpoints
+in parallel, aborts superseded requests and keeps the previous data while new
+data loads. The charts are plain SVG with no chart library; see
+`backend/docs/testing/Timeline_Frontend.md` (Story 6.3).
 
 ## React Component Responsibilities
 

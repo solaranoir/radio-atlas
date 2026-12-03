@@ -150,7 +150,7 @@ def get_band_statistics(
 ) -> list[BandStatisticsResponse]:
     validate_time_range(start_time, end_time)
 
-    rollups = service.get_band_rollups(
+    series = service.get_band_statistics_series(
         start_time=start_time,
         end_time=end_time,
         resolution=resolution,
@@ -158,32 +158,15 @@ def get_band_statistics(
         mode=mode,
     )
 
-    responses: list[BandStatisticsResponse] = []
-
-    for rollup in rollups:
-        bucket_end = get_bucket_end(
-            rollup.bucket_start,
-            resolution,
-        )
-
-        statistics = service.get_band_statistics(
-            bucket_start=rollup.bucket_start,
-            bucket_end=bucket_end,
+    return [
+        build_band_statistics_response(
+            rollup=rollup,
+            statistics=statistics,
+            bucket_end=get_bucket_end(rollup.bucket_start, resolution),
             resolution=resolution,
-            band=rollup.band,
-            mode=rollup.mode,
         )
-
-        responses.append(
-            build_band_statistics_response(
-                rollup=rollup,
-                statistics=statistics,
-                bucket_end=bucket_end,
-                resolution=resolution,
-            )
-        )
-
-    return responses
+        for rollup, statistics in series
+    ]
 
 
 @router.get(
@@ -192,7 +175,8 @@ def get_band_statistics(
     summary="Get station statistics",
     description=(
         "Returns amateur-radio station statistics for the requested time range. "
-        "Results may be filtered by callsign."
+        "Results may be filtered by callsign, or limited to the busiest "
+        "stations (most observations sent plus received), busiest first."
     ),
 )
 def get_station_statistics(
@@ -228,15 +212,43 @@ def get_station_statistics(
             examples=["KK7QEA"],
         ),
     ] = None,
+    limit: Annotated[
+        int | None,
+        Query(
+            ge=1,
+            le=500,
+            description=(
+                "Return only the busiest stations, busiest first. Ignored when a callsign is given."
+            ),
+            examples=[20],
+        ),
+    ] = None,
 ) -> list[StationStatisticsResponse]:
     validate_time_range(start_time, end_time)
 
-    rollups = service.get_station_rollups(
-        start_time=start_time,
-        end_time=end_time,
-        resolution=resolution,
-        callsign=callsign,
-    )
+    if limit is not None and callsign is None:
+        top = service.get_top_station_callsigns(
+            start_time=start_time,
+            end_time=end_time,
+            resolution=resolution,
+            limit=limit,
+        )
+        if not top:
+            return []
+        rollups = service.get_station_rollups(
+            start_time=start_time,
+            end_time=end_time,
+            resolution=resolution,
+            callsigns=top,
+        )
+    else:
+        top = None
+        rollups = service.get_station_rollups(
+            start_time=start_time,
+            end_time=end_time,
+            resolution=resolution,
+            callsign=callsign,
+        )
 
     rollups_by_callsign: dict[str, list[StationRollup]] = {}
 
@@ -274,12 +286,23 @@ def get_station_statistics(
             )
         )
 
+    if top is not None:
+        rank = {station: index for index, station in enumerate(top)}
+        responses.sort(key=lambda response: rank[response.callsign])
+
     return responses
 
 
 class CorrelationResponse(BaseModel):
     correlation: float | None
     sample_count: int
+
+
+class SolarCorrelationPointResponse(BaseModel):
+    bucket_start: datetime
+    solar_value: float
+    observation_count: int
+    average_snr_db: float | None
 
 
 class SolarCorrelationResponse(BaseModel):
@@ -291,6 +314,7 @@ class SolarCorrelationResponse(BaseModel):
     mode: str | None
     activity: CorrelationResponse
     signal_quality: CorrelationResponse
+    points: list[SolarCorrelationPointResponse]
 
 
 @router.get(
@@ -299,7 +323,8 @@ class SolarCorrelationResponse(BaseModel):
     summary="Get solar-condition correlations",
     description=(
         "Returns correlations between a selected solar observation type "
-        "and amateur-radio activity and signal quality."
+        "and amateur-radio activity and signal quality. ``points`` lists the "
+        "buckets with both a solar value and radio activity, oldest first."
     ),
 )
 def get_solar_correlation(
@@ -376,4 +401,13 @@ def get_solar_correlation(
             correlation=statistics.signal_quality.correlation,
             sample_count=statistics.signal_quality.sample_count,
         ),
+        points=[
+            SolarCorrelationPointResponse(
+                bucket_start=point.bucket_start,
+                solar_value=point.solar_value,
+                observation_count=point.observation_count,
+                average_snr_db=point.average_snr_db,
+            )
+            for point in statistics.points
+        ],
     )

@@ -379,3 +379,62 @@ def test_statistics_service_calculates_from_seeded_historical_data(
 
     assert correlations.signal_quality.sample_count == 3
     assert correlations.signal_quality.correlation == pytest.approx(0.5)
+
+
+def test_statistics_service_ranks_busiest_stations(
+    db_session: Session,
+) -> None:
+    provider = Provider(
+        name="statistics_top_station_provider",
+        display_name="Statistics Top Station Provider",
+        provider_type="spot",
+    )
+    db_session.add(provider)
+    db_session.flush()
+
+    pairs = [
+        ("KK7QEA", "DL4JC"),
+        ("KK7QEA", "EA5JLN"),
+        ("W1AW", "KK7QEA"),
+        ("W1AW", "DL4JC"),
+    ]
+    db_session.add_all(
+        [
+            Spot(
+                provider_id=provider.id,
+                sequence_number=index,
+                sender_callsign=sender,
+                receiver_callsign=receiver,
+                frequency_hz=14_074_000,
+                band="20m",
+                mode="FT8",
+                snr_db=-10,
+                observed_at=datetime(2032, 4, 2, 7, 5 + index, tzinfo=UTC),
+            )
+            for index, (sender, receiver) in enumerate(pairs)
+        ]
+    )
+    db_session.flush()
+
+    bucket_start = datetime(2032, 4, 2, 7, tzinfo=UTC)
+    run_hourly_aggregation(db_session, bucket_start=bucket_start)
+    db_session.flush()
+
+    service = StatisticsService(db_session)
+    top = service.get_top_station_callsigns(
+        start_time=bucket_start,
+        end_time=datetime(2032, 4, 2, 8, tzinfo=UTC),
+        resolution="hour",
+        limit=3,
+    )
+
+    # KK7QEA: 2 sent + 1 received. Ties at 2 break by callsign.
+    assert top == ["KK7QEA", "DL4JC", "W1AW"]
+
+    rollups = service.get_station_rollups(
+        start_time=bucket_start,
+        end_time=datetime(2032, 4, 2, 8, tzinfo=UTC),
+        resolution="hour",
+        callsigns=top[1:],
+    )
+    assert {rollup.callsign for rollup in rollups} == {"DL4JC", "W1AW"}

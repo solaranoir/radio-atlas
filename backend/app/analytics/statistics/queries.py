@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Literal
 
@@ -51,6 +52,7 @@ def build_station_statistics_query(
     resolution: BucketResolution,
     callsign: str | None = None,
     direction: StationDirection | None = None,
+    callsigns: Sequence[str] | None = None,
 ) -> Select[tuple[Base]]:
     model = AnalyticsStationHourly if resolution == "hour" else AnalyticsStationDaily
 
@@ -65,10 +67,37 @@ def build_station_statistics_query(
     if direction is not None:
         query = query.where(model.direction == direction)
 
+    if callsigns is not None:
+        query = query.where(model.callsign.in_(callsigns))
+
     return query.order_by(
         model.bucket_start,
         model.callsign,
         model.direction,
+    )
+
+
+def build_top_stations_query(
+    *,
+    start_time: datetime,
+    end_time: datetime,
+    resolution: BucketResolution,
+    limit: int,
+) -> Select[tuple[str]]:
+    """Busiest callsigns by observations sent plus received; ties by callsign."""
+
+    model = AnalyticsStationHourly if resolution == "hour" else AnalyticsStationDaily
+    total = func.sum(model.observation_count)
+
+    return (
+        select(model.callsign)
+        .where(
+            model.bucket_start >= start_time,
+            model.bucket_start < end_time,
+        )
+        .group_by(model.callsign)
+        .order_by(total.desc(), model.callsign)
+        .limit(limit)
     )
 
 

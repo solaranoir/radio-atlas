@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from unittest.mock import Mock, patch
 
 import pytest
@@ -553,3 +553,122 @@ def test_calculate_solar_correlations_combines_radio_rows_in_same_bucket() -> No
 
     assert result.activity.sample_count == 1
     assert result.signal_quality.sample_count == 1
+
+
+def _band_rollup(bucket: datetime, band: str, count: int, snr: float | None = None) -> BandRollup:
+    return BandRollup(
+        bucket_start=bucket,
+        band=band,
+        mode="FT8",
+        observation_count=count,
+        unique_sender_count=1,
+        unique_receiver_count=1,
+        snr_sample_count=count if snr is not None else 0,
+        snr_min_db=None,
+        snr_max_db=None,
+        snr_avg_db=snr,
+    )
+
+
+def _in_memory_rollups(service: StatisticsService, rows: list[BandRollup]) -> None:
+    def get_band_rollups(
+        *,
+        start_time: datetime,
+        end_time: datetime,
+        resolution: str,
+        band: str | None = None,
+        mode: str | None = None,
+    ) -> list[BandRollup]:
+        return sorted(
+            (
+                row
+                for row in rows
+                if start_time <= row.bucket_start < end_time
+                and band in (None, row.band)
+                and mode in (None, row.mode)
+            ),
+            key=lambda row: (row.bucket_start, row.band, row.mode),
+        )
+
+    service.get_band_rollups = get_band_rollups  # type: ignore[method-assign]
+
+
+@pytest.mark.parametrize("band", [None, "20m"])
+def test_band_statistics_series_matches_per_bucket_statistics(band: str | None) -> None:
+    service = StatisticsService(Mock(spec=Session))
+    start = datetime(2026, 9, 23, tzinfo=UTC)
+    rows = [
+        _band_rollup(
+            start + timedelta(hours=offset), name, 40 + offset * (2 if name == "20m" else 1)
+        )
+        for offset in range(-30, 30)
+        for name in ("20m", "40m")
+        # Gaps: the baseline must count missing buckets as zero, as before.
+        if offset % 7 != 0
+    ]
+    _in_memory_rollups(service, rows)
+    end = start + timedelta(hours=12)
+
+    series = service.get_band_statistics_series(
+        start_time=start, end_time=end, resolution="hour", band=band
+    )
+
+    expected = [
+        service.get_band_statistics(
+            bucket_start=rollup.bucket_start,
+            bucket_end=rollup.bucket_start + timedelta(hours=1),
+            resolution="hour",
+            band=rollup.band,
+            mode=rollup.mode,
+        )
+        for rollup, _ in series
+    ]
+    assert [statistics for _, statistics in series] == expected
+    assert len(series) == (10 if band else 20)
+    assert all(start <= rollup.bucket_start < end for rollup, _ in series)
+    assert all(
+        statistics.activity.baseline_observation_count is not None for _, statistics in series
+    )
+
+
+def test_band_statistics_series_is_empty_without_rollups() -> None:
+    service = StatisticsService(Mock(spec=Session))
+    _in_memory_rollups(service, [])
+
+    assert (
+        service.get_band_statistics_series(
+            start_time=datetime(2026, 9, 23, tzinfo=UTC),
+            end_time=datetime(2026, 9, 24, tzinfo=UTC),
+            resolution="day",
+        )
+        == []
+    )
+
+
+def test_calculate_solar_correlations_lists_paired_points_oldest_first() -> None:
+    service = StatisticsService(Mock())
+    first = datetime(2026, 9, 23, 12, tzinfo=UTC)
+    second = first + timedelta(hours=1)
+    unmatched = first + timedelta(hours=2)
+
+    result = service.calculate_solar_correlations(
+        band_rollups=[
+            _band_rollup(second, "20m", 30, snr=-6.0),
+            _band_rollup(second, "40m", 10, snr=-10.0),
+            _band_rollup(first, "20m", 20),
+            _band_rollup(unmatched, "20m", 5, snr=-1.0),
+        ],
+        solar_rollups=[
+            SolarRollup(bucket_start=first, average_value=2.0),
+            SolarRollup(bucket_start=second, average_value=3.0),
+        ],
+    )
+
+    assert [
+        (p.bucket_start, p.solar_value, p.observation_count, p.average_snr_db)
+        for p in result.points
+    ] == [
+        (first, 2.0, 20, None),
+        (second, 3.0, 40, pytest.approx(-7.0)),
+    ]
+    assert result.activity.sample_count == len(result.points)

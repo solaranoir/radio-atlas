@@ -12,6 +12,7 @@ from app.analytics.statistics.metrics import (
 from app.analytics.statistics.service import (
     BandRollup,
     BandStatistics,
+    SolarCorrelationPoint,
     SolarCorrelationStatistics,
     StationRollup,
     StationStatistics,
@@ -32,7 +33,7 @@ def _client(
 
 def test_get_band_statistics_returns_200_for_empty_range() -> None:
     service = Mock(spec=StatisticsService)
-    service.get_band_rollups.return_value = []
+    service.get_band_statistics_series.return_value = []
 
     client = _client(service)
 
@@ -47,12 +48,12 @@ def test_get_band_statistics_returns_200_for_empty_range() -> None:
     assert response.status_code == 200
     assert response.json() == []
 
-    service.get_band_rollups.assert_called_once()
+    service.get_band_statistics_series.assert_called_once()
 
 
 def test_band_statistics_filters_are_forwarded() -> None:
     service = Mock(spec=StatisticsService)
-    service.get_band_rollups.return_value = []
+    service.get_band_statistics_series.return_value = []
 
     client = _client(service)
 
@@ -69,7 +70,7 @@ def test_band_statistics_filters_are_forwarded() -> None:
 
     assert response.status_code == 200
 
-    service.get_band_rollups.assert_called_once_with(
+    service.get_band_statistics_series.assert_called_once_with(
         start_time=datetime(2026, 9, 23, tzinfo=UTC),
         end_time=datetime(2026, 9, 24, tzinfo=UTC),
         resolution="day",
@@ -83,22 +84,20 @@ def test_band_statistics_serializes_computed_bucket() -> None:
 
     bucket_start = datetime(2026, 9, 23, 12, tzinfo=UTC)
 
-    service.get_band_rollups.return_value = [
-        BandRollup(
-            bucket_start=bucket_start,
-            band="20m",
-            mode="FT8",
-            observation_count=120,
-            unique_sender_count=30,
-            unique_receiver_count=40,
-            snr_sample_count=60,
-            snr_min_db=-24,
-            snr_max_db=8,
-            snr_avg_db=-7.5,
-        )
-    ]
+    rollup = BandRollup(
+        bucket_start=bucket_start,
+        band="20m",
+        mode="FT8",
+        observation_count=120,
+        unique_sender_count=30,
+        unique_receiver_count=40,
+        snr_sample_count=60,
+        snr_min_db=-24,
+        snr_max_db=8,
+        snr_avg_db=-7.5,
+    )
 
-    service.get_band_statistics.return_value = BandStatistics(
+    statistics = BandStatistics(
         activity=BandActivityMetrics(
             observation_count=120,
             active_station_count=70,
@@ -113,6 +112,7 @@ def test_band_statistics_serializes_computed_bucket() -> None:
             maximum_snr_db=8,
         ),
     )
+    service.get_band_statistics_series.return_value = [(rollup, statistics)]
 
     client = _client(service)
 
@@ -166,7 +166,7 @@ def test_band_statistics_rejects_invalid_time_range() -> None:
     assert response.status_code == 400
     assert response.json()["error"]["code"] == "invalid_time_range"
 
-    service.get_band_rollups.assert_not_called()
+    service.get_band_statistics_series.assert_not_called()
 
 
 def test_station_statistics_filters_are_forwarded() -> None:
@@ -442,4 +442,163 @@ def test_solar_correlation_serializes_results() -> None:
             "correlation": None,
             "sample_count": 1,
         },
+        "points": [],
     }
+
+
+def _station_rollup(callsign: str, direction: str, count: int) -> StationRollup:
+    return StationRollup(
+        bucket_start=datetime(2026, 9, 23, 12, tzinfo=UTC),
+        station_id=None,
+        callsign=callsign,
+        direction=direction,
+        observation_count=count,
+        unique_counterparty_count=1,
+        snr_sample_count=0,
+        snr_min_db=None,
+        snr_max_db=None,
+        snr_avg_db=None,
+    )
+
+
+def _station_statistics(total: int) -> StationStatistics:
+    return StationStatistics(
+        activity=StationActivityMetrics(
+            sender_activity=total,
+            receiver_activity=0,
+            total_station_activity=total,
+        ),
+        signal_quality=SignalQualityMetrics(
+            snr_sample_count=0,
+            snr_coverage=0.0,
+            average_snr_db=None,
+            minimum_snr_db=None,
+            maximum_snr_db=None,
+        ),
+    )
+
+
+def test_station_statistics_limit_returns_busiest_first() -> None:
+    service = Mock(spec=StatisticsService)
+    service.get_top_station_callsigns.return_value = ["W1AW", "KK7QEA"]
+    # Rollups arrive ordered by bucket, then callsign: not by rank.
+    service.get_station_rollups.return_value = [
+        _station_rollup("KK7QEA", "sender", 5),
+        _station_rollup("W1AW", "sender", 9),
+    ]
+    service.calculate_station_statistics.side_effect = lambda rollups: _station_statistics(
+        sum(rollup.observation_count for rollup in rollups)
+    )
+
+    response = _client(service).get(
+        "/api/v1/statistics/stations",
+        params={
+            "start_time": "2026-09-23T00:00:00Z",
+            "end_time": "2026-09-24T00:00:00Z",
+            "limit": 2,
+        },
+    )
+
+    assert response.status_code == 200
+    assert [item["callsign"] for item in response.json()] == ["W1AW", "KK7QEA"]
+    service.get_top_station_callsigns.assert_called_once_with(
+        start_time=datetime(2026, 9, 23, tzinfo=UTC),
+        end_time=datetime(2026, 9, 24, tzinfo=UTC),
+        resolution="hour",
+        limit=2,
+    )
+    service.get_station_rollups.assert_called_once_with(
+        start_time=datetime(2026, 9, 23, tzinfo=UTC),
+        end_time=datetime(2026, 9, 24, tzinfo=UTC),
+        resolution="hour",
+        callsigns=["W1AW", "KK7QEA"],
+    )
+
+
+def test_station_statistics_limit_with_no_activity_skips_rollups() -> None:
+    service = Mock(spec=StatisticsService)
+    service.get_top_station_callsigns.return_value = []
+
+    response = _client(service).get(
+        "/api/v1/statistics/stations",
+        params={
+            "start_time": "2026-09-23T00:00:00Z",
+            "end_time": "2026-09-24T00:00:00Z",
+            "limit": 5,
+        },
+    )
+
+    assert response.json() == []
+    service.get_station_rollups.assert_not_called()
+
+
+def test_station_statistics_callsign_overrides_limit() -> None:
+    service = Mock(spec=StatisticsService)
+    service.get_station_rollups.return_value = []
+
+    _client(service).get(
+        "/api/v1/statistics/stations",
+        params={
+            "start_time": "2026-09-23T00:00:00Z",
+            "end_time": "2026-09-24T00:00:00Z",
+            "callsign": "KK7QEA",
+            "limit": 5,
+        },
+    )
+
+    service.get_top_station_callsigns.assert_not_called()
+    service.get_station_rollups.assert_called_once_with(
+        start_time=datetime(2026, 9, 23, tzinfo=UTC),
+        end_time=datetime(2026, 9, 24, tzinfo=UTC),
+        resolution="hour",
+        callsign="KK7QEA",
+    )
+
+
+def test_station_statistics_rejects_out_of_range_limit() -> None:
+    service = Mock(spec=StatisticsService)
+
+    for limit in (0, 501):
+        response = _client(service).get(
+            "/api/v1/statistics/stations",
+            params={
+                "start_time": "2026-09-23T00:00:00Z",
+                "end_time": "2026-09-24T00:00:00Z",
+                "limit": limit,
+            },
+        )
+        assert response.status_code == 422
+
+
+def test_solar_correlation_serializes_points() -> None:
+    service = Mock(spec=StatisticsService)
+    service.get_solar_correlations.return_value = SolarCorrelationStatistics(
+        activity=CorrelationMetrics(correlation=None, sample_count=1),
+        signal_quality=CorrelationMetrics(correlation=None, sample_count=0),
+        points=(
+            SolarCorrelationPoint(
+                bucket_start=datetime(2026, 9, 23, 3, tzinfo=UTC),
+                solar_value=4.33,
+                observation_count=120,
+                average_snr_db=None,
+            ),
+        ),
+    )
+
+    response = _client(service).get(
+        "/api/v1/statistics/solar-correlation",
+        params={
+            "start_time": "2026-09-23T00:00:00Z",
+            "end_time": "2026-09-24T00:00:00Z",
+            "observation_type": "kp_index",
+        },
+    )
+
+    assert response.json()["points"] == [
+        {
+            "bucket_start": "2026-09-23T03:00:00Z",
+            "solar_value": 4.33,
+            "observation_count": 120,
+            "average_snr_db": None,
+        }
+    ]

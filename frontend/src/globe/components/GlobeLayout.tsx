@@ -4,6 +4,7 @@ import type {
 
 interface GlobeLayoutProps {
   header: ReactNode;
+  navigation?: ReactNode;
   sidebar: ReactNode;
   workspace: ReactNode;
   rightPanel: ReactNode;
@@ -12,6 +13,7 @@ interface GlobeLayoutProps {
 
 export function GlobeLayout({
   header,
+  navigation,
   sidebar,
   workspace,
   rightPanel,
@@ -23,6 +25,7 @@ export function GlobeLayout({
         className="radio-atlas__header"
       >
         {header}
+        {navigation}
       </header>
 
       <aside

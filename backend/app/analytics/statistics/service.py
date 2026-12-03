@@ -1,4 +1,6 @@
-from dataclasses import dataclass
+import bisect
+from collections.abc import Sequence
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from sqlalchemy.orm import Session
@@ -22,6 +24,7 @@ from app.analytics.statistics.queries import (
     build_band_statistics_query,
     build_solar_statistics_query,
     build_station_statistics_query,
+    build_top_stations_query,
 )
 from app.infrastructure.database.models import (
     AnalyticsBandDaily,
@@ -72,9 +75,20 @@ class StationRollup:
 
 
 @dataclass(frozen=True)
+class SolarCorrelationPoint:
+    """One bucket that feeds the activity correlation."""
+
+    bucket_start: datetime
+    solar_value: float
+    observation_count: int
+    average_snr_db: float | None
+
+
+@dataclass(frozen=True)
 class SolarCorrelationStatistics:
     activity: CorrelationMetrics
     signal_quality: CorrelationMetrics
+    points: tuple[SolarCorrelationPoint, ...] = field(default=())
 
 
 @dataclass(frozen=True)
@@ -323,6 +337,7 @@ class StatisticsService:
         resolution: BucketResolution,
         callsign: str | None = None,
         direction: StationDirection | None = None,
+        callsigns: Sequence[str] | None = None,
     ) -> list[StationRollup]:
         query = build_station_statistics_query(
             start_time=start_time,
@@ -330,6 +345,7 @@ class StatisticsService:
             resolution=resolution,
             callsign=callsign,
             direction=direction,
+            callsigns=callsigns,
         )
 
         results: list[StationRollup] = []
@@ -357,6 +373,25 @@ class StatisticsService:
             )
 
         return results
+
+    def get_top_station_callsigns(
+        self,
+        *,
+        start_time: datetime,
+        end_time: datetime,
+        resolution: BucketResolution,
+        limit: int,
+    ) -> list[str]:
+        """Callsigns with the most observations in the range, busiest first."""
+
+        query = build_top_stations_query(
+            start_time=start_time,
+            end_time=end_time,
+            resolution=resolution,
+            limit=limit,
+        )
+
+        return list(self._session.scalars(query))
 
     def calculate_station_statistics(
         self,
@@ -449,6 +484,79 @@ class StatisticsService:
 
         return statistics
 
+    def get_band_statistics_series(
+        self,
+        *,
+        start_time: datetime,
+        end_time: datetime,
+        resolution: BucketResolution,
+        band: str | None = None,
+        mode: str | None = None,
+    ) -> list[tuple[BandRollup, BandStatistics]]:
+        """Statistics for every band bucket in the range, from two queries.
+
+        Matches ``get_band_statistics`` bucket by bucket: each baseline is the
+        same band and mode over the preceding window (24 hours or 7 days).
+        """
+
+        rollups = self.get_band_rollups(
+            start_time=start_time,
+            end_time=end_time,
+            resolution=resolution,
+            band=band,
+            mode=mode,
+        )
+
+        if not rollups:
+            return []
+
+        history_start, _, _ = get_baseline_window(
+            bucket_start=rollups[0].bucket_start,
+            resolution=resolution,
+        )
+        history = self.get_band_rollups(
+            start_time=history_start,
+            end_time=rollups[0].bucket_start,
+            resolution=resolution,
+            band=band,
+            mode=mode,
+        )
+
+        starts: dict[tuple[str, str], list[datetime]] = {}
+        counts: dict[tuple[str, str], list[int]] = {}
+
+        for rollup in sorted(
+            [*history, *rollups],
+            key=lambda item: item.bucket_start,
+        ):
+            key = (rollup.band, rollup.mode)
+            starts.setdefault(key, []).append(rollup.bucket_start)
+            counts.setdefault(key, []).append(rollup.observation_count)
+
+        results: list[tuple[BandRollup, BandStatistics]] = []
+
+        for rollup in rollups:
+            key = (rollup.band, rollup.mode)
+            window_start, window_end, bucket_count = get_baseline_window(
+                bucket_start=rollup.bucket_start,
+                resolution=resolution,
+            )
+            lo = bisect.bisect_left(starts[key], window_start)
+            hi = bisect.bisect_left(starts[key], window_end)
+
+            results.append(
+                (
+                    rollup,
+                    self.calculate_band_statistics(
+                        rollups=[rollup],
+                        baseline_counts=counts[key][lo:hi],
+                        expected_baseline_bucket_count=bucket_count,
+                    ),
+                )
+            )
+
+        return results
+
     def get_solar_rollups(
         self,
         *,
@@ -536,9 +644,25 @@ class StatisticsService:
                 )
             )
 
+        points = tuple(
+            SolarCorrelationPoint(
+                bucket_start=bucket_start,
+                solar_value=solar_by_bucket[bucket_start],
+                observation_count=observation_count,
+                average_snr_db=(
+                    snr_sum_by_bucket[bucket_start] / snr_count_by_bucket[bucket_start]
+                    if bucket_start in snr_sum_by_bucket
+                    else None
+                ),
+            )
+            for bucket_start, observation_count in sorted(activity_by_bucket.items())
+            if bucket_start in solar_by_bucket
+        )
+
         return SolarCorrelationStatistics(
             activity=calculate_correlation(activity_pairs),
             signal_quality=calculate_correlation(signal_quality_pairs),
+            points=points,
         )
 
     def get_solar_correlations(

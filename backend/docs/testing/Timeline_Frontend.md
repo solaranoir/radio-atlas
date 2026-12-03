@@ -206,3 +206,57 @@ the same thing in the UI and the API. Until scoring is enabled in production
   when the raw reports have aged out. Focus moves into the card; Escape or
   Close returns focus to the opener. Timeline cards offer "Replay from this
   time", which seeks to the earliest event in the marker.
+
+## Statistics dashboard (Story 6.3)
+
+The Statistics link in the header (`#/statistics`) opens a dashboard of the
+computed statistics from the statistics API (`backend/docs/api/Statistics_API.md`).
+
+- **Layout.** A row of filters sits above stat tiles (observations, busiest
+  band, average SNR, and r for activity against the chosen solar measure),
+  followed by the charts. Wide charts span the page; the busiest-bands and
+  station charts sit side by side, and stack below 900px. At 390px nothing
+  scrolls sideways.
+- **Filters.** Time range (last 24 hours or 7 days in hourly buckets, last 30
+  days in daily ones), an optional UTC end day, band, mode, solar measure and
+  a station callsign. Every chart follows them, with one exception: station
+  rollups are not split by band, so the station chart ignores band and mode
+  and says so. Ranges end at the next bucket boundary, so the current partial
+  hour or day is included. Refresh moves the range up to now.
+- **Band activity.** Observations per hour or day for each band (all modes
+  summed) on one axis, plus total observations per band with share and
+  average SNR. A bucket with no reports on any band is drawn as a gap, not a
+  zero, because that usually means ingestion stopped.
+- **Station activity.** The 15 busiest stations (`limit=15`), with sent and
+  received stacked, or one station when a callsign is entered.
+- **Solar correlation.** The solar measure and radio observations as two
+  charts on the same time axis, never one chart with two y scales. A scatter
+  of the paired buckets follows, with r described in words ("Moderate
+  negative relationship"). Below 3 paired buckets no r is reported, and a
+  note says correlation is not causation.
+- **Charts.** Hand-written SVG; no chart library was added. Each band keeps
+  its own color when filters change. The colors are in
+  `src/statistics/palette.ts`, validated for color-vision deficiency and 3:1
+  contrast against the card surface. Line charts have a crosshair tooltip that
+  lists every series. Bars and points have their own tooltips. Every chart
+  can be read from the keyboard (focus it, then use the arrow keys,
+  Home and End) and has a "Show table" view. While new data loads, the
+  previous chart stays dimmed. A failed load shows an error above it.
+
+### Verification
+
+- Unit and component tests: `src/statistics/**`, `src/api/statistics.test.ts`
+  and `src/App.test.tsx`, run by `docker-compose.frontend-tests.yml`.
+  Coverage includes these paths.
+- Backend: `tests/unit/api/test_statistics.py`,
+  `tests/unit/analytics/statistics/test_service.py` (the batched band series
+  must match per-bucket results, including gaps) and
+  `tests/integration/analytics/test_statistics.py` (busiest-station ranking
+  against Postgres).
+- Manual check against a real backend: seed three days of spots on the five
+  bands, Kp every 30 minutes and hourly solar flux; run the hourly and daily
+  backfills; then open `#/statistics`. Check the 24-hour view, the hover and
+  focus tooltips, the 10m filter, the 30-day daily view, a callsign lookup,
+  the 390px layout, and the link back to the globe.
+- The globe header now carries the Globe/Statistics links. Update the visual
+  snapshots on a Mac with `npm run test:visual:update` and review the diff.
