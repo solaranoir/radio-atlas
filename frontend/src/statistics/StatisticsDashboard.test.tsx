@@ -197,3 +197,79 @@ it("says so when a range has no data", async () => {
     expect(card("Kp index and radio activity").textContent).toContain("No buckets in this range have both Kp index readings and radio activity");
     expect(screen.getAllByRole("definition").map((node) => node.textContent)).toContain("—");
 });
+
+it("shows loading placeholders until the first answers arrive", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((done) => { release = done; });
+    vi.stubGlobal("fetch", async (url: URL) => {
+        await gate;
+        return respond(url);
+    });
+    await renderDashboard();
+
+    expect(screen.getAllByRole("definition").filter((node) => node.classList.contains("stat-tile__value")).map((node) => node.textContent))
+        .toEqual(["—", "—", "—", "—"]);
+    expect(document.querySelector(".stat-tiles")?.getAttribute("aria-busy")).toBe("true");
+    for (const name of ["Band activity over time", "Busiest bands", "Top 15 stations", "Kp index and radio activity"])
+        expect(within(card(name)).getByRole("status").textContent).toContain("Loading…");
+
+    await act(async () => { release(); });
+
+    expect(document.querySelector(".stat-tiles")?.getAttribute("aria-busy")).toBe("false");
+    expect(within(card("Busiest bands")).getByRole("img", { name: "20m: 60" })).toBeTruthy();
+});
+
+it("keeps the previous charts visible while a slow filter change loads", async () => {
+    await renderDashboard();
+    let release!: () => void;
+    const gate = new Promise<void>((done) => { release = done; });
+    vi.stubGlobal("fetch", async (url: URL) => {
+        requests.push(url);
+        await gate;
+        return respond(url);
+    });
+
+    fireEvent.change(screen.getByLabelText("Band"), { target: { value: "10m" } });
+    await act(async () => { });
+
+    // The old 20m bar stays, dimmed and marked busy, instead of a blank card.
+    const busiest = card("Busiest bands");
+    expect(busiest.getAttribute("aria-busy")).toBe("true");
+    expect(within(busiest).getByRole("img", { name: "20m: 60" })).toBeTruthy();
+    expect(busiest.querySelector(".is-reloading")).not.toBeNull();
+    // The filters stay usable while the request is pending.
+    expect((screen.getByLabelText("Band") as HTMLSelectElement).disabled).toBe(false);
+
+    await act(async () => { release(); });
+
+    expect(busiest.getAttribute("aria-busy")).toBe("false");
+    expect(within(busiest).queryByRole("img", { name: /20m/ })).toBeNull();
+    expect(within(busiest).getByRole("img", { name: "10m: 10" })).toBeTruthy();
+});
+
+it("reports station and solar failures in their own cards", async () => {
+    vi.stubGlobal("fetch", async (url: URL) => url.pathname.endsWith("bands")
+        ? respond(url)
+        : { ok: false, status: 503, json: async () => ({}) });
+    await renderDashboard();
+
+    expect(within(card("Top 15 stations")).getByRole("alert").textContent).toBe("Station statistics could not load (503).");
+    expect(within(card("Kp index and radio activity")).getByRole("alert").textContent).toBe("Solar correlation could not load (503).");
+    // Band charts are unaffected.
+    expect(within(card("Busiest bands")).queryByRole("alert")).toBeNull();
+    expect(within(card("Busiest bands")).getByRole("img", { name: "20m: 60" })).toBeTruthy();
+});
+
+it("lets the end day go no later than today in UTC", async () => {
+    await renderDashboard();
+
+    expect(screen.getByLabelText("Ending (UTC day)").getAttribute("max")).toBe("2026-12-02");
+
+    fireEvent.change(screen.getByLabelText("Time range"), { target: { value: "7d" } });
+    await act(async () => { });
+    expect(Object.fromEntries(latest("bands").searchParams)).toMatchObject({
+        resolution: "hour",
+        start_time: "2026-11-25T16:00:00Z",
+        end_time: "2026-12-02T16:00:00Z",
+    });
+});

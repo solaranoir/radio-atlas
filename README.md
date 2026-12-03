@@ -213,7 +213,7 @@ logs, database shells and troubleshooting.
 | Backend | `docker compose exec api pytest` | Providers, normalization, domain models, repositories, analytics, replay |
 | Frontend unit | `npm test` | State, filtering, visualization utilities, rendering layers, the React-to-Three.js boundary |
 | Lint and build | `npm run lint`, `npm run build` | Frontend static checks and production build |
-| End-to-end | `npm run test:e2e` | Layers, filters, selection and camera behavior in the browser |
+| End-to-end | `npm run test:e2e` | Layers, filters, selection and camera behavior; replay-to-globe synchronization; slow-network behavior of the timeline, replay and dashboard. The API is mocked in the browser. In Docker: `docker compose -f docker-compose.frontend-e2e.yml run --build --rm e2e` |
 | Visual regression | `npm run test:visual` | Deterministic baselines for the globe, signal paths, spot density and animation |
 
 Frontend commands run from `frontend/`. Update visual baselines with
