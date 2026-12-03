@@ -1,0 +1,9 @@
+# Browser end-to-end tests (Playwright) against the Vite dev server, with the
+# API mocked in the browser. Run:
+#   docker compose -f docker-compose.frontend-e2e.yml run --build --rm e2e
+services:
+  e2e:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.e2e
+    ipc: host
