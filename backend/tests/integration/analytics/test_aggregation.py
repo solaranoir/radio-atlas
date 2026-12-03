@@ -4,6 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.analytics.aggregation.jobs import (
+    AggregationCounts,
     run_daily_aggregation,
     run_hourly_aggregation,
     run_hourly_backfill,
@@ -340,12 +341,15 @@ def test_hourly_backfill_persists_multiple_buckets(
     )
     db_session.flush()
 
-    run_hourly_backfill(
+    counts = run_hourly_backfill(
         db_session,
         start_time=datetime(2026, 9, 19, 10, 0, tzinfo=UTC),
         end_time=datetime(2026, 9, 19, 12, 0, tzinfo=UTC),
     )
     db_session.flush()
+
+    # Per hour: one band row and a sender and a receiver station row.
+    assert counts == AggregationCounts(buckets=2, band_rows=2, station_rows=4, spots_aggregated=2)
 
     rollups = db_session.scalars(
         select(AnalyticsBandHourly)
@@ -471,11 +475,14 @@ def test_hourly_aggregation_excludes_null_band_only_from_band_rollups(
     )
     db_session.flush()
 
-    run_hourly_aggregation(
+    counts = run_hourly_aggregation(
         db_session,
         bucket_start=bucket_start,
     )
     db_session.flush()
+
+    # Spots without a band reach the station rollups but are not counted as aggregated.
+    assert counts == AggregationCounts(buckets=1, band_rows=0, station_rows=2, spots_aggregated=0)
 
     band_rollups = db_session.scalars(
         select(AnalyticsBandHourly).where(

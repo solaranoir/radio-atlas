@@ -1,4 +1,6 @@
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -25,6 +27,43 @@ from app.infrastructure.database.models import (
 # retention job ("RADA" as int4). The second key is the UTC day number.
 ROLLUP_DAY_LOCK_NAMESPACE = 0x52414441
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+
+
+@dataclass
+class AggregationCounts:
+    """What an aggregation run wrote, for the job's completion log."""
+
+    buckets: int = 0
+    band_rows: int = 0
+    station_rows: int = 0
+    spots_aggregated: int = 0
+    days_skipped: int = 0
+
+    def add(self, other: "AggregationCounts") -> None:
+        self.buckets += other.buckets
+        self.band_rows += other.band_rows
+        self.station_rows += other.station_rows
+        self.spots_aggregated += other.spots_aggregated
+        self.days_skipped += other.days_skipped
+
+    def as_log_fields(self) -> dict[str, int]:
+        return {
+            "buckets": self.buckets,
+            "band_rows": self.band_rows,
+            "station_rows": self.station_rows,
+            "spots_aggregated": self.spots_aggregated,
+            "days_skipped": self.days_skipped,
+        }
+
+
+def _bucket_counts(band_rows: list[dict[str, Any]], station_rows: int) -> AggregationCounts:
+    return AggregationCounts(
+        buckets=1,
+        band_rows=len(band_rows),
+        station_rows=station_rows,
+        # Band rollups skip spots without a band, so this counts band-resolved spots.
+        spots_aggregated=sum(int(row["observation_count"]) for row in band_rows),
+    )
 
 
 def floor_to_hour(value: datetime) -> datetime:
@@ -71,7 +110,7 @@ def run_hourly_aggregation(
     session: Session,
     *,
     bucket_start: datetime,
-) -> None:
+) -> AggregationCounts:
     start_time = floor_to_hour(bucket_start)
     end_time = start_time + timedelta(hours=1)
 
@@ -81,12 +120,14 @@ def run_hourly_aggregation(
             end_time=end_time,
         )
     )
+    band_rows = [dict(row) for row in band_result.mappings().all()]
     upsert_band_rollups(
         session,
         model=AnalyticsBandHourly,
-        rows=[dict(row) for row in band_result.mappings().all()],
+        rows=band_rows,
     )
 
+    station_count = 0
     for direction in ("sender", "receiver"):
         station_result = session.execute(
             build_hourly_station_aggregation_query(
@@ -95,19 +136,23 @@ def run_hourly_aggregation(
                 direction=direction,
             )
         )
+        station_rows = [dict(row) for row in station_result.mappings().all()]
         upsert_station_rollups(
             session,
             model=AnalyticsStationHourly,
-            rows=[dict(row) for row in station_result.mappings().all()],
+            rows=station_rows,
             direction=direction,
         )
+        station_count += len(station_rows)
+
+    return _bucket_counts(band_rows, station_count)
 
 
 def run_daily_aggregation(
     session: Session,
     *,
     bucket_start: datetime,
-) -> None:
+) -> AggregationCounts:
     start_time = floor_to_day(bucket_start)
     end_time = start_time + timedelta(days=1)
 
@@ -117,12 +162,14 @@ def run_daily_aggregation(
             end_time=end_time,
         )
     )
+    band_rows = [dict(row) for row in band_result.mappings().all()]
     upsert_band_rollups(
         session,
         model=AnalyticsBandDaily,
-        rows=[dict(row) for row in band_result.mappings().all()],
+        rows=band_rows,
     )
 
+    station_count = 0
     for direction in ("sender", "receiver"):
         station_result = session.execute(
             build_daily_station_aggregation_query(
@@ -131,12 +178,16 @@ def run_daily_aggregation(
                 direction=direction,
             )
         )
+        station_rows = [dict(row) for row in station_result.mappings().all()]
         upsert_station_rollups(
             session,
             model=AnalyticsStationDaily,
-            rows=[dict(row) for row in station_result.mappings().all()],
+            rows=station_rows,
             direction=direction,
         )
+        station_count += len(station_rows)
+
+    return _bucket_counts(band_rows, station_count)
 
 
 def run_hourly_backfill(
@@ -144,16 +195,21 @@ def run_hourly_backfill(
     *,
     start_time: datetime,
     end_time: datetime,
-) -> None:
+) -> AggregationCounts:
+    counts = AggregationCounts()
     current_bucket = floor_to_hour(start_time)
     final_bucket = floor_to_hour(end_time)
 
     while current_bucket < final_bucket:
-        run_hourly_aggregation(
-            session,
-            bucket_start=current_bucket,
+        counts.add(
+            run_hourly_aggregation(
+                session,
+                bucket_start=current_bucket,
+            )
         )
         current_bucket += timedelta(hours=1)
+
+    return counts
 
 
 def run_daily_backfill(
@@ -161,16 +217,21 @@ def run_daily_backfill(
     *,
     start_time: datetime,
     end_time: datetime,
-) -> None:
+) -> AggregationCounts:
+    counts = AggregationCounts()
     current_bucket = floor_to_day(start_time)
     final_bucket = floor_to_day(end_time)
 
     while current_bucket < final_bucket:
-        run_daily_aggregation(
-            session,
-            bucket_start=current_bucket,
+        counts.add(
+            run_daily_aggregation(
+                session,
+                bucket_start=current_bucket,
+            )
         )
         current_bucket += timedelta(days=1)
+
+    return counts
 
 
 def run_hourly_incremental_refresh(
@@ -178,11 +239,11 @@ def run_hourly_incremental_refresh(
     *,
     now: datetime,
     lookback_hours: int = 2,
-) -> None:
+) -> AggregationCounts:
     current_hour = floor_to_hour(now)
     start_time = current_hour - timedelta(hours=lookback_hours)
 
-    run_hourly_backfill(
+    return run_hourly_backfill(
         session,
         start_time=start_time,
         end_time=current_hour,
@@ -194,7 +255,7 @@ def run_daily_incremental_refresh(
     *,
     now: datetime,
     lookback_days: int = 2,
-) -> None:
+) -> AggregationCounts:
     """Rebuild the last ``lookback_days`` completed days from raw spots.
 
     Days already rolled up by the retention job are skipped: their raw spots
@@ -203,11 +264,16 @@ def run_daily_incremental_refresh(
     retention window be shorter than the refresh lookback.
     """
 
+    counts = AggregationCounts()
     current_day = floor_to_day(now)
     day = current_day - timedelta(days=lookback_days)
 
     while day < current_day:
         lock_rollup_day(session, day)
-        if not is_day_retained(session, day):
-            run_daily_aggregation(session, bucket_start=day)
+        if is_day_retained(session, day):
+            counts.days_skipped += 1
+        else:
+            counts.add(run_daily_aggregation(session, bucket_start=day))
         day += timedelta(days=1)
+
+    return counts

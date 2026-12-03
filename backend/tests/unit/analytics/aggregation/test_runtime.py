@@ -3,6 +3,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from sqlalchemy.orm import Session
 
+from app.analytics.aggregation.jobs import AggregationCounts
 from app.analytics.aggregation.runtime import (
     run_aggregation_runtime,
     run_daily_job,
@@ -77,7 +78,36 @@ async def test_hourly_job_failure_is_logged_rolled_back_and_not_raised() -> None
     session.rollback.assert_called_once_with()
     session.commit.assert_not_called()
     logger.error.assert_called_once()
-    assert logger.error.call_args.kwargs["extra"]["job"] == "hourly"
+    extra = logger.error.call_args.kwargs["extra"]
+    assert extra["job"] == "aggregation.hourly"
+    assert extra["error_type"] == "RuntimeError"
+    assert extra["retry_in_seconds"] == 3600
+
+
+@pytest.mark.asyncio
+async def test_hourly_job_logs_start_and_completion_with_counts() -> None:
+    session = MagicMock(spec=Session)
+    counts = AggregationCounts(buckets=2, band_rows=30, station_rows=900, spots_aggregated=1200)
+
+    with (
+        patch("app.analytics.aggregation.runtime.create_session") as create_session,
+        patch(
+            "app.analytics.aggregation.runtime.run_hourly_incremental_refresh",
+            return_value=counts,
+        ),
+        patch("app.analytics.aggregation.runtime.logger") as logger,
+    ):
+        create_session.return_value.__enter__.return_value = session
+
+        await run_hourly_job()
+
+    started, completed = (call.kwargs["extra"] for call in logger.info.call_args_list)
+    assert started["event"] == "job_started"
+    assert completed["event"] == "job_completed"
+    assert completed["run_id"] == started["run_id"]
+    assert completed["job"] == "aggregation.hourly"
+    assert completed | counts.as_log_fields() == completed
+    assert completed["duration_ms"] >= 0
 
 
 @pytest.mark.asyncio

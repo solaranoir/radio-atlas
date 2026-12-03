@@ -26,6 +26,7 @@ _STANDARD_LOG_RECORD_FIELDS = {
     "processName",
     "relativeCreated",
     "stack_info",
+    "taskName",
     "thread",
     "threadName",
 }

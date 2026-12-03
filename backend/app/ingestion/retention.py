@@ -44,6 +44,7 @@ from app.analytics.aggregation.jobs import (
 )
 from app.infrastructure.database.models import AnalyticsBandHourly, Spot, SpotRetentionDay
 from app.infrastructure.database.session import create_session
+from app.logging.jobs import job_run
 from app.logging.logger import get_logger
 
 logger = get_logger(__name__)
@@ -220,29 +221,27 @@ def run_retention_job(retention_days: int) -> None:
 
     with create_session() as session:
         try:
-            result = run_spot_retention(
-                session,
-                now=datetime.now(UTC),
+            with job_run(
+                logger,
+                "retention",
+                operation="retention",
+                retry_in_seconds=RETENTION_INTERVAL_SECONDS,
                 retention_days=retention_days,
-            )
+            ) as run:
+                result = run_spot_retention(
+                    session,
+                    now=datetime.now(UTC),
+                    retention_days=retention_days,
+                )
+                run.record(
+                    cutoff=result.cutoff.isoformat(),
+                    days_processed=result.days_processed,
+                    record_count=result.spots_deleted,
+                )
         except Exception:
+            # job_run has logged the failure. Days already processed stay
+            # committed; the next run resumes from the oldest remaining day.
             session.rollback()
-            logger.error(
-                "Spot retention failed; will retry on next schedule",
-                extra={"operation": "retention"},
-                exc_info=True,
-            )
-            return
-
-    logger.info(
-        "Spot retention completed",
-        extra={
-            "operation": "retention",
-            "cutoff": result.cutoff.isoformat(),
-            "days_processed": result.days_processed,
-            "record_count": result.spots_deleted,
-        },
-    )
 
 
 async def run_retention_runtime(

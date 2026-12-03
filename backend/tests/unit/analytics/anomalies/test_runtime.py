@@ -123,6 +123,25 @@ def test_scoring_windows(resolution: Resolution, start: datetime, end: datetime)
     session.commit.assert_called_once_with()
 
 
+def test_scoring_without_baselines_completes_with_a_warning() -> None:
+    session = MagicMock(spec=Session)
+    result = MagicMock(
+        missing_baselines=True, scored_buckets=3, candidates=(), persisted=0, replaced=0
+    )
+    with (
+        patch("app.analytics.anomalies.runtime.refresh_anomalies", return_value=result),
+        patch("app.analytics.anomalies.runtime.logger") as logger,
+    ):
+        run_anomaly_scoring("hour", session_factory=_factory(session))
+
+    session.commit.assert_called_once_with()
+    extra = logger.warning.call_args.kwargs["extra"]
+    assert extra["event"] == "job_completed"
+    assert extra["job"] == "anomalies.scoring.hour"
+    assert extra["warnings"] == ["no stored baselines for some buckets"]
+    assert extra["scored_buckets"] == 3
+
+
 def test_scoring_failure_is_logged_not_raised() -> None:
     session = MagicMock(spec=Session)
     with patch(

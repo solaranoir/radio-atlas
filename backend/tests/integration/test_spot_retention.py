@@ -185,9 +185,11 @@ def test_daily_refresh_does_not_overwrite_days_rolled_up_by_retention(
     # A late spot for the retained day: re-aggregating from raw would drop the
     # daily count from 3 to 1.
     _add_spots(db_session, provider, [OLD_DAY_1 + timedelta(hours=4)])
-    run_daily_incremental_refresh(db_session, now=OLD_DAY_1 + timedelta(days=1, hours=1))
+    counts = run_daily_incremental_refresh(db_session, now=OLD_DAY_1 + timedelta(days=1, hours=1))
 
     assert _daily(db_session)[OLD_DAY_1] == 3
+    # The two-day lookback covers the day before (aggregated, empty) and the retained day.
+    assert (counts.buckets, counts.days_skipped) == (1, 1)
 
 
 def test_retention_keeps_hours_already_rolled_up(db_session: Session, provider: Provider) -> None:
