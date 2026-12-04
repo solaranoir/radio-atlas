@@ -55,6 +55,9 @@ class Settings(BaseSettings):
     # Stop storing new spots while the database is at least this many GB
     # (0 disables). Rollups and retention keep running. See Render.md.
     radio_atlas_spot_storage_limit_gb: float = 0
+    # Cancel any database statement that runs longer than this (0 disables).
+    # Set on the API only: worker rollups legitimately run for many minutes.
+    radio_atlas_db_statement_timeout_seconds: int = Field(default=0, ge=0)
 
     @field_validator("radio_atlas_spot_storage_limit_gb")
     @classmethod

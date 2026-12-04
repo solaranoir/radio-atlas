@@ -6,7 +6,9 @@ from fastapi.exceptions import (
     ResponseValidationError,
 )
 from fastapi.responses import JSONResponse
+from psycopg.errors import QueryCanceled
 from pydantic import BaseModel
+from sqlalchemy.exc import OperationalError
 
 
 class APIError(Exception):
@@ -89,6 +91,31 @@ async def request_validation_error_handler(
                 "code": "validation_error",
                 "message": "Request validation failed",
                 "details": exc.errors(),
+            }
+        },
+    )
+
+
+async def database_error_handler(
+    request: Request,
+    exc: Exception,
+) -> JSONResponse:
+    """Statements cancelled by the statement timeout become a 503.
+
+    Any other operational error (for example, the database restarting) is
+    re-raised and stays a 500.
+    """
+
+    error = cast(OperationalError, exc)
+    if not isinstance(error.orig, QueryCanceled):
+        raise exc
+
+    return JSONResponse(
+        status_code=503,
+        content={
+            "error": {
+                "code": "query_timeout",
+                "message": "The database query took too long. Try a shorter time range.",
             }
         },
     )

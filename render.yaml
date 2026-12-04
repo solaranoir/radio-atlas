@@ -47,6 +47,9 @@ services:
         value: "false"
       - key: RADIO_ATLAS_AGGREGATION_ENABLED
         value: "false"
+      # API only: cancel queries over 30 s (503 query_timeout). Not on the worker.
+      - key: RADIO_ATLAS_DB_STATEMENT_TIMEOUT_SECONDS
+        value: "30"
       - key: RUN_MIGRATIONS_ON_START
         value: "false"
 

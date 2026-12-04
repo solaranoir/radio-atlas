@@ -18,6 +18,15 @@ A new database contains no local history. Let ingestion accumulate observations 
 
 The updated Blueprint runs ingestion and aggregation in a dedicated single worker and disables them inside the API. Keep one worker instance until distributed scheduling coordination exists. The worker also deletes replay sessions idle for longer than `RADIO_ATLAS_REPLAY_SESSION_TTL_SECONDS` (default 24 hours) once an hour; a session that is playing stays current because each stream tick updates it. See Ingestion_4_6.md for cutover instructions. Rolling deploys can briefly overlap instances; monitor ingestion and idempotent rollups. Review storage growth as data accumulates.
 
+### Database memory
+
+The database plan has 256 MB of memory, and load tests (Story 8.3, `backend/docs/testing/Load_Test_Baselines.md`) got PostgreSQL killed for memory, which resets every connection. Two settings limit that:
+
+- Every connection from the API and the worker turns off parallel query workers (`max_parallel_workers_per_gather=0`). Each worker is another backend process, and on 0.1 CPU it makes nothing faster.
+- `RADIO_ATLAS_DB_STATEMENT_TIMEOUT_SECONDS` (application default 0, off; render.yaml sets 30 on the API only) cancels any API query that runs longer. The request returns `503` with code `query_timeout`. Don't set it on the worker: hourly and daily rollups run for minutes to hours.
+
+Rollup upserts send at most 1,000 rows per statement.
+
 ## Spot retention and MQTT topics
 
 The worker deletes raw spots older than `RADIO_ATLAS_SPOT_RETENTION_DAYS` (application default 14; render.yaml sets 3; 0 disables; minimum 1). Retention runs 5 minutes after the worker starts and then hourly. Each expired UTC day is processed oldest-first. Each hour of the day that has no hourly rollup yet is rolled up from raw spots and committed on its own. The day's daily rollup is then rebuilt and the day is recorded in `spot_retention_days` in one transaction, and its spots are deleted in 10,000-row committed batches. Hours the hourly refresh already rolled up are not recomputed, so a run on a healthy system does little aggregation work. Rollups are kept indefinitely, so analytics, the timeline and anomaly detection keep their full history. Raw-spot replay covers only the retention window.

@@ -10,11 +10,13 @@ from fastapi.exceptions import (
     ResponseValidationError,
 )
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.exc import OperationalError
 
 from app.analytics.aggregation.runtime import run_aggregation_runtime
 from app.api.errors import (
     APIError,
     api_error_handler,
+    database_error_handler,
     request_validation_error_handler,
     response_validation_error_handler,
 )
@@ -77,6 +79,11 @@ def create_app() -> FastAPI:
     app.add_exception_handler(
         APIError,
         api_error_handler,
+    )
+
+    app.add_exception_handler(
+        OperationalError,
+        database_error_handler,
     )
 
     app.add_exception_handler(
