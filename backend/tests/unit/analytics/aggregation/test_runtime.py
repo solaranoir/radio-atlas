@@ -3,6 +3,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from sqlalchemy.orm import Session
 
+from app.analytics.aggregation import runtime
 from app.analytics.aggregation.jobs import AggregationCounts
 from app.analytics.aggregation.runtime import (
     run_aggregation_runtime,
@@ -126,3 +127,47 @@ async def test_daily_job_failure_is_not_raised() -> None:
         await run_daily_job()
 
     session.rollback.assert_called_once_with()
+
+
+@pytest.mark.asyncio
+async def test_slow_daily_run_completes_with_a_warning(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(runtime.SLOW_RUN_SECONDS, "daily", -1)
+    session = MagicMock(spec=Session)
+
+    with (
+        patch("app.analytics.aggregation.runtime.create_session") as create_session,
+        patch(
+            "app.analytics.aggregation.runtime.run_daily_incremental_refresh",
+            return_value=AggregationCounts(buckets=2),
+        ),
+        patch("app.analytics.aggregation.runtime.logger") as logger,
+    ):
+        create_session.return_value.__enter__.return_value = session
+
+        await run_daily_job()
+
+    session.commit.assert_called_once()
+    completed = logger.warning.call_args.kwargs["extra"]
+    assert completed["event"] == "job_completed"
+    assert completed["job"] == "aggregation.daily"
+    assert "slow-run threshold" in completed["warnings"][0]
+
+
+@pytest.mark.asyncio
+async def test_daily_run_under_threshold_completes_at_info() -> None:
+    session = MagicMock(spec=Session)
+
+    with (
+        patch("app.analytics.aggregation.runtime.create_session") as create_session,
+        patch(
+            "app.analytics.aggregation.runtime.run_daily_incremental_refresh",
+            return_value=AggregationCounts(buckets=2),
+        ),
+        patch("app.analytics.aggregation.runtime.logger") as logger,
+    ):
+        create_session.return_value.__enter__.return_value = session
+
+        await run_daily_job()
+
+    logger.warning.assert_not_called()
+    assert runtime.SLOW_RUN_SECONDS["daily"] == 90 * 60

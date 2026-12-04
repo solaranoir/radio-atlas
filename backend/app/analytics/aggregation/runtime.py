@@ -1,4 +1,5 @@
 import asyncio
+import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 
@@ -32,6 +33,15 @@ _INTERVALS = {
     "daily": DAILY_AGGREGATION_INTERVAL_SECONDS,
 }
 
+# A completed run slower than this logs its completion at WARNING. The daily
+# rollup re-reads a full day of spots: about 100 minutes for 12.7M spots on the
+# production database's 0.1 CPU (Story 8.3 load tests), against a 2-hour target.
+# Crossing 90 minutes means volume growth is eating the headroom; the fix then
+# is building daily rollups from hourly ones (issue #128).
+SLOW_RUN_SECONDS = {
+    "daily": 90 * 60,
+}
+
 
 def _run_refresh(
     refresh: Callable[..., AggregationCounts],
@@ -53,9 +63,17 @@ def _run_refresh(
                 operation="aggregation",
                 retry_in_seconds=_INTERVALS[job_name],
             ) as run:
+                started = time.monotonic()
                 counts = refresh(session, now=datetime.now(UTC))
                 run.record(**counts.as_log_fields())
                 session.commit()
+                limit = SLOW_RUN_SECONDS.get(job_name)
+                elapsed = time.monotonic() - started
+                if limit is not None and elapsed > limit:
+                    run.warn(
+                        f"took {elapsed / 60:.0f} min, over the {limit / 60:.0f} min "
+                        "slow-run threshold; see issue #128"
+                    )
         except Exception:
             # job_run has logged the failure.
             session.rollback()
