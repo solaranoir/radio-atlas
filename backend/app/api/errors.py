@@ -1,6 +1,8 @@
-from typing import cast
+from collections.abc import Sequence
+from typing import Any, cast
 
 from fastapi import Request
+from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import (
     RequestValidationError,
     ResponseValidationError,
@@ -77,6 +79,22 @@ async def response_validation_error_handler(
     )
 
 
+def _json_safe_errors(errors: Sequence[Any]) -> list[Any]:
+    """Pydantic errors with their context made JSON-safe.
+
+    A model validator that raises ``ValueError`` puts the exception object in
+    ``ctx["error"]``; serializing it as-is turned a 422 into a 500.
+    """
+
+    safe = []
+    for error in errors:
+        error = dict(error)
+        if isinstance(error.get("ctx"), dict):
+            error["ctx"] = {key: str(value) for key, value in error["ctx"].items()}
+        safe.append(error)
+    return cast(list[Any], jsonable_encoder(safe))
+
+
 async def request_validation_error_handler(
     request: Request,
     exc: Exception,
@@ -90,7 +108,7 @@ async def request_validation_error_handler(
             "error": {
                 "code": "validation_error",
                 "message": "Request validation failed",
-                "details": exc.errors(),
+                "details": _json_safe_errors(exc.errors()),
             }
         },
     )

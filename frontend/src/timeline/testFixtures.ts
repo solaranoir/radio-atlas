@@ -9,13 +9,16 @@ export class ReplaySocketFixture {
     onmessage: ((event: {
         data: string;
     }) => void) | null = null;
-    onclose: (() => void) | null = null;
+    onclose: ((event?: {
+        code: number;
+    }) => void) | null = null;
     onerror: (() => void) | null = null;
     constructor() {
         ReplaySocketFixture.instances.push(this);
         queueMicrotask(() => { if (ReplaySocketFixture.autoOpen) this.onopen?.(); });
     }
-    close() { this.onclose?.(); }
+    /** ``code`` simulates a server close, such as 1008 for an expired session. */
+    close(code?: number) { this.onclose?.(code === undefined ? undefined : { code }); }
 }
 export const timelineFixture: TimelineResponse = {
     schema_version: 1, generated_at: "2026-01-02T00:00:00Z",

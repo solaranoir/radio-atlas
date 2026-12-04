@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from psycopg.errors import QueryCanceled
+from pydantic import BaseModel, model_validator
 from sqlalchemy.exc import OperationalError
 
 from app.api.errors import APIError
@@ -130,3 +131,30 @@ def test_other_database_errors_stay_500() -> None:
     response = TestClient(app, raise_server_exceptions=False).get("/test-db-down")
 
     assert response.status_code == 500
+
+
+def test_validation_error_from_a_model_validator_is_a_422() -> None:
+    """A model validator's ValueError used to make the error body unserializable."""
+
+    class Window(BaseModel):
+        start: int
+        end: int
+
+        @model_validator(mode="after")
+        def ordered(self) -> "Window":
+            if self.end <= self.start:
+                raise ValueError("end must be after start")
+            return self
+
+    app = create_app()
+
+    @app.post("/test-window")
+    async def test_window(window: Window) -> None:
+        return None
+
+    response = TestClient(app).post("/test-window", json={"start": 2, "end": 1})
+
+    assert response.status_code == 422
+    body = response.json()
+    assert body["error"]["code"] == "validation_error"
+    assert body["error"]["details"][0]["ctx"] == {"error": "end must be after start"}

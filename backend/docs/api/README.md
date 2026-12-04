@@ -18,10 +18,10 @@ doesn't show.
 ## Conventions
 
 - **Time.** Timestamps are ISO 8601 UTC. Send them with a timezone (`Z` or
-  an offset). Ranges include `start_time` and exclude `end_time`.
-- **Errors.** Most errors use `{"error": {"code": "...", "message": "..."}}`;
-  validation errors (422 `validation_error`) add `details`. Replay's 400 and
-  404 responses are the exception: they use FastAPI's `{"detail": "..."}`.
+  an offset); request bodies reject timestamps without one. Ranges include
+  `start_time` and exclude `end_time`.
+- **Errors.** Errors use `{"error": {"code": "...", "message": "..."}}`;
+  validation errors (422 `validation_error`) add `details`.
 - **Pagination.** List endpoints take `limit` and `offset`; the timeline
   pages its events with an opaque cursor.
 - **Examples.** The Phase 3 pages show responses captured from the API

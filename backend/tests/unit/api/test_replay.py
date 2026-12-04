@@ -18,7 +18,7 @@ from app.replay.session.models import ReplaySession, ReplayState
 from app.replay.session.service import ReplaySessionService
 from app.replay.streaming.coordinator import ReplayStreamCoordinator
 from app.replay.streaming.models import ReplayObservationPage
-from app.replay.streaming.tick import ReplayStreamTick
+from app.replay.streaming.tick import ReplaySessionGone, ReplayStreamTick
 
 
 def _client(
@@ -119,7 +119,10 @@ def test_get_replay_session_returns_404_when_missing() -> None:
 
     assert response.status_code == 404
     assert response.json() == {
-        "detail": "Replay session not found",
+        "error": {
+            "code": "replay_session_not_found",
+            "message": "Replay session not found",
+        }
     }
     service.get_session.assert_called_once_with(
         "missing-session",
@@ -279,10 +282,10 @@ def test_patch_replay_session_seek_requires_position() -> None:
         },
     )
 
-    assert response.status_code == 400
-    assert response.json() == {
-        "detail": "Position is required for seek",
-    }
+    assert response.status_code == 422
+    body = response.json()
+    assert body["error"]["code"] == "validation_error"
+    assert "position is required for seek" in str(body["error"]["details"])
     service.seek_session.assert_not_called()
 
 
@@ -297,10 +300,10 @@ def test_patch_replay_session_speed_requires_value() -> None:
         },
     )
 
-    assert response.status_code == 400
-    assert response.json() == {
-        "detail": "Speed is required for speed change",
-    }
+    assert response.status_code == 422
+    body = response.json()
+    assert body["error"]["code"] == "validation_error"
+    assert "speed is required for speed change" in str(body["error"]["details"])
     service.set_session_speed.assert_not_called()
 
 
@@ -315,10 +318,8 @@ def test_patch_replay_session_rejects_unsupported_action() -> None:
         },
     )
 
-    assert response.status_code == 400
-    assert response.json() == {
-        "detail": "Unsupported replay action",
-    }
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "validation_error"
 
     service.play_session.assert_not_called()
     service.pause_session.assert_not_called()
@@ -541,3 +542,108 @@ def test_invalid_replay_requests_return_422(
 
     assert response.status_code == 422
     assert response.json() == {"error": {"code": "invalid_replay_request", "message": message}}
+
+
+def test_patch_replay_session_returns_404_envelope_when_missing() -> None:
+    service = Mock(spec=ReplaySessionService)
+    service.pause_session.return_value = None
+
+    response = _client(service).patch(
+        "/api/v1/replay/sessions/missing-session", json={"action": "pause"}
+    )
+
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "replay_session_not_found"
+
+
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        (
+            "/api/v1/replay/sessions",
+            {"start_time": "2026-11-29T00:00:00", "end_time": "2026-11-29T03:00:00Z"},
+        ),
+        (
+            "/api/v1/replay/sessions/test-session",
+            {"action": "seek", "position": "2026-11-29T01:00:00"},
+        ),
+    ],
+)
+def test_replay_rejects_timestamps_without_timezone(path: str, body: dict[str, str]) -> None:
+    service = Mock(spec=ReplaySessionService)
+    client = _client(service)
+
+    response = (client.post if "action" not in body else client.patch)(path, json=body)
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "validation_error"
+    service.create_session.assert_not_called()
+    service.seek_session.assert_not_called()
+
+
+def test_replay_converts_timestamps_to_utc() -> None:
+    service = Mock(spec=ReplaySessionService)
+    service.seek_session.return_value = ReplaySession.create(
+        session_id="test-session",
+        start_time=datetime(2026, 11, 29, tzinfo=UTC),
+        end_time=datetime(2026, 11, 29, 3, tzinfo=UTC),
+        now=datetime(2026, 12, 1, tzinfo=UTC),
+    )
+
+    response = _client(service).patch(
+        "/api/v1/replay/sessions/test-session",
+        json={"action": "seek", "position": "2026-11-29T03:00:00+02:00"},
+    )
+
+    assert response.status_code == 200
+    position = service.seek_session.call_args.kwargs["position"]
+    assert position == datetime(2026, 11, 29, 1, tzinfo=UTC)
+    assert position.tzinfo is UTC
+
+
+class _ClosableWebSocket:
+    def __init__(self) -> None:
+        self.sent: list[dict[str, object]] = []
+        self.close_code: int | None = None
+
+    async def send_json(self, data: dict[str, object]) -> None:
+        self.sent.append(data)
+
+    async def receive(self) -> dict[str, object]:
+        await asyncio.Event().wait()  # the client never leaves
+        raise AssertionError
+
+    async def close(self, code: int = 1000) -> None:
+        self.close_code = code
+
+
+async def test_replay_stream_closes_1008_when_session_expires_mid_stream() -> None:
+    """A session deleted while its socket is open closes it like at connect (#121)."""
+
+    replay_session = ReplaySession.create(
+        session_id="test-session",
+        start_time=datetime(2026, 9, 1, 10, 0, tzinfo=UTC),
+        end_time=datetime(2026, 9, 1, 11, 0, tzinfo=UTC),
+        now=datetime(2026, 9, 30, 12, 0, tzinfo=UTC),
+    )
+    websocket = _ClosableWebSocket()
+    with (
+        patch("app.api.routes.replay.REPLAY_STREAM_TICK_INTERVAL", timedelta(milliseconds=5)),
+        patch(
+            "app.api.routes.replay.run_replay_stream_tick",
+            side_effect=ReplaySessionGone("test-session"),
+        ),
+    ):
+        await asyncio.wait_for(
+            _stream_frames(
+                cast(WebSocket, websocket),
+                "test-session",
+                replay_session,
+                Mock(spec=ReplaySessionService),
+                Mock(spec=ReplayStreamCoordinator),
+            ),
+            timeout=5,
+        )
+
+    assert websocket.close_code == 1008
+    assert [message["type"] for message in websocket.sent] == ["session"]
