@@ -1,5 +1,7 @@
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from psycopg.errors import QueryCanceled
+from sqlalchemy.exc import OperationalError
 
 from app.api.errors import APIError
 from app.api.router import api_router
@@ -96,3 +98,35 @@ def test_api_error_uses_standard_error_response() -> None:
             "message": "Test conflict",
         }
     }
+
+
+def test_cancelled_query_returns_503_query_timeout() -> None:
+    app = create_app()
+
+    @app.get("/test-timeout")
+    async def test_timeout() -> None:
+        raise OperationalError(
+            "SELECT 1", {}, QueryCanceled("canceling statement due to statement timeout")
+        )
+
+    response = TestClient(app).get("/test-timeout")
+
+    assert response.status_code == 503
+    assert response.json() == {
+        "error": {
+            "code": "query_timeout",
+            "message": "The database query took too long. Try a shorter time range.",
+        }
+    }
+
+
+def test_other_database_errors_stay_500() -> None:
+    app = create_app()
+
+    @app.get("/test-db-down")
+    async def test_db_down() -> None:
+        raise OperationalError("SELECT 1", {}, Exception("server closed the connection"))
+
+    response = TestClient(app, raise_server_exceptions=False).get("/test-db-down")
+
+    assert response.status_code == 500

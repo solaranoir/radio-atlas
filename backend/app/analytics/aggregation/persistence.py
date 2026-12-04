@@ -21,13 +21,18 @@ AggregationRows = Sequence[AggregationRow]
 # statement. A multi-row INSERT uses one parameter per column per row, so busy
 # hours (thousands of active stations) must be written in several statements.
 MAX_BIND_PARAMETERS = 65_535
+# Rows per upsert statement. A multi-row INSERT ... ON CONFLICT of tens of
+# thousands of parameters needs a large parse tree; at the bind-parameter limit
+# (about 6,500 station rows) it got the 256 MB database killed for memory in
+# load tests (Story 8.3, issue #125).
+MAX_ROWS_PER_STATEMENT = 1_000
 
 
 def _chunked(
     values: list[dict[str, Any]],
 ) -> Iterator[list[dict[str, Any]]]:
     columns = max(len(values[0]), 1)
-    rows_per_statement = max(MAX_BIND_PARAMETERS // columns, 1)
+    rows_per_statement = max(min(MAX_BIND_PARAMETERS // columns, MAX_ROWS_PER_STATEMENT), 1)
     for start in range(0, len(values), rows_per_statement):
         yield values[start : start + rows_per_statement]
 
