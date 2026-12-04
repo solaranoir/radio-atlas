@@ -1,14 +1,17 @@
+import asyncio
 from datetime import UTC, datetime, timedelta
+from typing import cast
 from unittest.mock import Mock, patch
 
 import pytest
 from fastapi.testclient import TestClient
-from starlette.websockets import WebSocketDisconnect
+from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from app.api.dependencies import (
     get_replay_session_service,
     get_replay_stream_coordinator,
 )
+from app.api.routes.replay import _stream_frames
 from app.infrastructure.database.models import Spot
 from app.main import create_app
 from app.replay.session.models import ReplaySession, ReplayState
@@ -450,7 +453,57 @@ def test_replay_websocket_streams_playback_tick() -> None:
                 "receiver_entity_id": None,
             }
         ],
+        "truncated": False,
     }
+
+
+class _LeavingWebSocket:
+    """A client that receives the session message, then disconnects."""
+
+    def __init__(self) -> None:
+        self.sent: list[dict[str, object]] = []
+        self._left = asyncio.Event()
+
+    async def send_json(self, data: dict[str, object]) -> None:
+        self.sent.append(data)
+        self._left.set()
+
+    async def receive(self) -> dict[str, object]:
+        await self._left.wait()
+        return {"type": "websocket.disconnect", "code": 1001}
+
+
+async def test_replay_stream_ends_when_client_leaves_a_paused_session() -> None:
+    """A paused stream sends nothing; it must still notice the client leaving (#127).
+
+    Calls the stream loop directly: Starlette's TestClient cancels the handler
+    on close, which would hide a loop that never ends.
+    """
+
+    replay_session = ReplaySession.create(
+        session_id="test-session",
+        start_time=datetime(2026, 9, 1, 10, 0, tzinfo=UTC),
+        end_time=datetime(2026, 9, 1, 11, 0, tzinfo=UTC),
+        now=datetime(2026, 9, 30, 12, 0, tzinfo=UTC),
+    )
+    websocket = _LeavingWebSocket()
+    with (
+        patch("app.api.routes.replay.REPLAY_STREAM_TICK_INTERVAL", timedelta(milliseconds=5)),
+        # Paused: every tick sends nothing.
+        patch("app.api.routes.replay.run_replay_stream_tick", return_value=None),
+    ):
+        await asyncio.wait_for(
+            _stream_frames(
+                cast(WebSocket, websocket),
+                "test-session",
+                replay_session,
+                Mock(spec=ReplaySessionService),
+                Mock(spec=ReplayStreamCoordinator),
+            ),
+            timeout=5,
+        )
+
+    assert [message["type"] for message in websocket.sent] == ["session"]
 
 
 @pytest.mark.parametrize(

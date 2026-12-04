@@ -20,3 +20,5 @@ class ReplayCursor:
 class ReplayObservationPage:
     observations: list[Spot]
     next_cursor: ReplayCursor | None
+    # True when the window held more observations than were returned.
+    truncated: bool = False

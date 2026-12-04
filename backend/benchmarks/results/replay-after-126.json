@@ -1,0 +1,131 @@
+{
+  "recorded_at": "2026-12-04T20:33:41+00:00",
+  "seconds_per_level": 30,
+  "position": "2026-11-29T14:00:00+00:00",
+  "levels": [
+    {
+      "speed": 60.0,
+      "sessions": 1,
+      "seconds": 32.4,
+      "frames": 28,
+      "frames_per_session_per_second": 0.93,
+      "frame_interval": {
+        "count": 27,
+        "p50_ms": 1046.9,
+        "p95_ms": 1222.7,
+        "max_ms": 1239.9
+      },
+      "frame_bytes_p50": 193263.0,
+      "frame_bytes_max": 193325,
+      "reports_per_frame_mean": 500,
+      "throughput_mb_per_second": 0.17,
+      "errors": []
+    },
+    {
+      "speed": 60.0,
+      "sessions": 5,
+      "seconds": 33.9,
+      "frames": 138,
+      "frames_per_session_per_second": 0.92,
+      "frame_interval": {
+        "count": 133,
+        "p50_ms": 1066.8,
+        "p95_ms": 1259.6,
+        "max_ms": 1445.4
+      },
+      "frame_bytes_p50": 193265.0,
+      "frame_bytes_max": 193325,
+      "reports_per_frame_mean": 500,
+      "throughput_mb_per_second": 0.79,
+      "errors": []
+    },
+    {
+      "speed": 60.0,
+      "sessions": 10,
+      "seconds": 35.4,
+      "frames": 279,
+      "frames_per_session_per_second": 0.93,
+      "frame_interval": {
+        "count": 269,
+        "p50_ms": 1044.1,
+        "p95_ms": 1391.5,
+        "max_ms": 1777.7
+      },
+      "frame_bytes_p50": 193265.0,
+      "frame_bytes_max": 193325,
+      "reports_per_frame_mean": 500,
+      "throughput_mb_per_second": 1.52,
+      "errors": []
+    },
+    {
+      "speed": 1.0,
+      "sessions": 10,
+      "seconds": 34.8,
+      "frames": 271,
+      "frames_per_session_per_second": 0.9,
+      "frame_interval": {
+        "count": 261,
+        "p50_ms": 1026.5,
+        "p95_ms": 1538.9,
+        "max_ms": 1805.5
+      },
+      "frame_bytes_p50": 102487.0,
+      "frame_bytes_max": 135714,
+      "reports_per_frame_mean": 268,
+      "throughput_mb_per_second": 0.81,
+      "errors": []
+    },
+    {
+      "speed": 3600.0,
+      "sessions": 1,
+      "seconds": 92.2,
+      "frames": 10,
+      "frames_per_session_per_second": 0.33,
+      "frame_interval": {
+        "count": 9,
+        "p50_ms": 1026.1,
+        "p95_ms": 1142.2,
+        "max_ms": 1142.2
+      },
+      "frame_bytes_p50": 194255.0,
+      "frame_bytes_max": 194336,
+      "reports_per_frame_mean": 500,
+      "throughput_mb_per_second": 0.02,
+      "errors": [
+        "no frame within 60 s after the deadline"
+      ]
+    }
+  ],
+  "health_after": {
+    "status": "healthy",
+    "reasons": [],
+    "checked_at": "2026-12-04T20:33:41.558925Z",
+    "window_seconds": 900,
+    "open_streams": 0,
+    "sessions": {
+      "total": 27,
+      "by_state": {
+        "paused": 26,
+        "playing": 0,
+        "completed": 1
+      },
+      "active": 11,
+      "active_window_seconds": 300
+    },
+    "frames": {
+      "count": 726,
+      "observations": 300055,
+      "latency_p50_ms": 38.6,
+      "latency_p95_ms": 409.3,
+      "latency_max_ms": 800.0
+    },
+    "errors": {
+      "requests": 135,
+      "streams_opened": 27,
+      "client_errors": 0,
+      "server_errors": 0,
+      "stream_errors": 0,
+      "error_rate": 0.0
+    }
+  }
+}

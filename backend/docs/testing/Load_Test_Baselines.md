@@ -15,7 +15,8 @@ perform acceptably under a production day's volume:
 - **The station leaderboard takes 7–75 s per request.** Ten concurrent
   dashboards got the database killed for memory. *Fixed by #124 and #125:
   0.1–0.3 s per request, and 10 users with no errors.*
-- **Replay at 60× during the busiest hour** delivers a frame every 6 s with
+- **Replay at 60× during the busiest hour** (*fixed by #126: 10 sessions at
+  60× now get a frame every 1.0–1.4 s*) delivers a frame every 6 s with
   one viewer and drops the connection with five.
 - **Replay at 1× and the band and solar statistics** are fine.
 
@@ -177,7 +178,27 @@ Replay monitoring worked as designed. The API logged `replay_health_degraded`
 60× during quiet hours is lighter: at 02:00, about 1,800 reports per frame.
 The frontend offers 1×, 60× and 3600× to every user.
 
-**Leaked streams (found while building the harness).** If a client
+#### After the frame cap (#126) and disconnect fix (#127)
+
+Same data, limits and harness, reseeded on 4 Dec 2026. Results:
+[`replay-after-126.json`](../../benchmarks/results/replay-after-126.json).
+
+| Speed × sessions | Frames | Frame interval p50 / p95 | Reports per frame | Frame size | Errors | Target |
+| --- | ---: | --- | ---: | ---: | --- | --- |
+| 60× × 1 | 28 | 1.05 s / 1.22 s | 500 (capped) | 193 KB | 0 | – |
+| 60× × 5 | 138 | 1.07 s / 1.26 s | 500 (capped) | 193 KB | 0 | p95 ≤ 1.5 s, no errors ✅ |
+| 60× × 10 | 279 | 1.04 s / 1.39 s | 500 (capped) | 193 KB | 0 | – |
+| 1× × 10 | 271 | 1.03 s / 1.54 s | 268 | 102 KB | 0 | – |
+| 3600× × 1 | 10, then `completed` at the end of the day | 1.03 s / 1.14 s | 500 (capped) | 194 KB | 0 | – |
+
+Each frame is now at most the newest 500 reports in its window, which is what
+the globe draws anyway, and the tick's database and serialization work runs
+off the event loop. After the run, `/health/replay` reported `healthy`, 0 open
+streams and a frame latency p95 of 409 ms. The API peaked under 100 MB and
+Postgres was not killed. (The harness first counted the 3600× session's
+completion as a missing frame; it now stops at `completed`.)
+
+**Leaked streams (found while building the harness, fixed by #127).** If a client
 disconnects while its session is paused or completed, the server never
 notices: its stream loop sends nothing and polls the session every second
 until the API restarts. The harness avoids triggering this by closing while
@@ -195,13 +216,10 @@ None of these needs more database spend.
    - Set `max_parallel_workers_per_gather = 0`, since parallel workers add
      memory and buy nothing on 0.1 CPU.
    - Shrink station upsert chunks to about 1,000 rows.
-3. **Replay frames** (#126).
-   - Cap reports per frame, by sampling or aggregating to grid cells at high
-     speeds, so a frame stays under about 2,000 reports.
-   - Disable or rework 3600× for busy hours.
-   - Move frame serialization off the event loop.
-4. **Detect closed replay sockets while paused** (#127), for example by awaiting a
-   receive with a timeout instead of only sending.
+3. **Replay frames** (#126). Done: at most the newest 500 reports per frame,
+   with the tick run off the event loop. See the "after" results above.
+4. **Detect closed replay sockets while paused** (#127). Done: a reader task
+   ends the stream when the client disconnects.
 5. **Daily rollup** (#128). Build the daily rollup from the hourly rollups rather than re-reading every spot: sum the counts and combine the SNR aggregates. That reads about 24 × 24,000 station rows instead of 12.7M spots. Distinct counterparty counts can't be summed across hours, so either drop them from the daily table or accept an upper bound.
 
 ## Running the load tests

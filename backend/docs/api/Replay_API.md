@@ -124,7 +124,8 @@ On connect, the server sends the session's current state:
 
 Every second while the session is `playing`, the server advances the stored
 session by `speed` seconds and sends the reports observed in the half-open
-window `[previous position, new position)`, oldest first. At speed 600 each
+window `[previous position, new position)`, oldest first: at most the newest
+500 of them. At speed 600 each
 frame covers 10 minutes. This example frame is from a test run with a shorter
 tick, so it covers 2 minutes:
 
@@ -154,13 +155,18 @@ tick, so it covers 2 minutes:
       "sender_entity_id": null,
       "receiver_entity_id": null
     }
-  ]
+  ],
+  "truncated": false
 }
 ```
 
 Observations have the same fields as `GET /api/v1/observations`. A frame
-carries every report in its window, so a busy hour at high speed produces
-large frames. The frame that reaches `end_time` has `state: "completed"`, and
+carries at most the 500 newest reports in its window. `truncated` is `true`
+when the window held more: at 60× in a busy hour a window holds about 16,000
+reports. The globe draws only the newest 500 buffered reports anyway
+(`REPLAY_BUFFER_LIMIT` in the frontend), so it shows the same thing either
+way. For complete history over a range, use `GET /api/v1/observations` or the
+statistics endpoints. The frame that reaches `end_time` has `state: "completed"`, and
 no frames follow it.
 
 Things clients should know:
@@ -173,7 +179,8 @@ Things clients should know:
 - **One socket per session.** Each open socket advances the session, so two
   sockets on one session play it at twice the speed.
 - **Closing.** An unknown session id is accepted and then closed with code
-  1008. An unexpected server error closes the socket with 1011. If the session expires while a socket is open, the socket stays open
+  1008. The server notices a client disconnect within a second, including
+  while the session is paused. An unexpected server error closes the socket with 1011. If the session expires while a socket is open, the socket stays open
   but sends nothing more. Reconnect, or create a new session, after a 404 on
   any control request.
 
