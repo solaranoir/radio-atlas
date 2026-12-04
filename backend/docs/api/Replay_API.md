@@ -15,10 +15,10 @@ and the flows are diagrammed in
 | `PATCH /api/v1/replay/sessions/{session_id}` | Seek, change speed, play or pause |
 | `WS /api/v1/replay/sessions/{session_id}/stream` | Receive playback frames |
 
-All timestamps are UTC. Always send a timezone (`Z` or an offset). The API
-doesn't reject timestamps without one yet: create accepts them, but a seek
-with one returns 500. The examples on this page were captured from the API
-running against synthetic data.
+All timestamps are UTC. Send a timezone (`Z` or an offset): a timestamp
+without one is rejected with 422 `validation_error`. Other offsets are
+accepted and converted to UTC. The examples on this page were captured from
+the API running against synthetic data.
 
 ## Sessions
 
@@ -180,26 +180,23 @@ Things clients should know:
   sockets on one session play it at twice the speed.
 - **Closing.** An unknown session id is accepted and then closed with code
   1008. The server notices a client disconnect within a second, including
-  while the session is paused. An unexpected server error closes the socket with 1011. If the session expires while a socket is open, the socket stays open
-  but sends nothing more. Reconnect, or create a new session, after a 404 on
-  any control request.
+  while the session is paused. If the session expires and is deleted while a
+  socket is open, the socket is closed with 1008 within a second, as for an
+  unknown session at connect. An unexpected server error closes the socket
+  with 1011. After a 1008, or a 404 on any control request, create a new
+  session.
 
 ## Errors
 
 | Status | Body | When |
 | --- | --- | --- |
-| 404 | `{"detail": "Replay session not found"}` | Unknown or expired session |
-| 400 | `{"detail": "Position is required for seek"}` | `seek` without `position` |
-| 400 | `{"detail": "Speed is required for speed change"}` | `speed` without `speed` |
-| 400 | `{"detail": "Unsupported replay action"}` | Any other `action` |
+| 404 | `{"error": {"code": "replay_session_not_found", "message": "Replay session not found"}}` | Unknown or expired session |
 | 422 | `{"error": {"code": "invalid_replay_request", "message": "position must be within replay window"}}` | Seek outside the window |
 | 422 | `{"error": {"code": "invalid_replay_request", "message": "start_time must be before end_time"}}` | Empty or reversed window |
 | 422 | `{"error": {"code": "invalid_replay_request", "message": "playback speed must be greater than zero"}}` | Speed of 0 or less |
-| 422 | `{"error": {"code": "validation_error", ...}}` | Malformed body, such as a timestamp that doesn't parse |
+| 422 | `{"error": {"code": "validation_error", ...}}` | Malformed body: a timestamp that doesn't parse or has no timezone, an `action` other than `play`, `pause`, `seek` or `speed`, `seek` without `position`, or `speed` without `speed` |
 
-The 404 and 400 responses use FastAPI's default `{"detail": ...}` body rather
-than the `{"error": {...}}` envelope the other endpoints use. A rejected
-request never changes the session.
+A rejected request never changes the session.
 
 ## Monitoring
 

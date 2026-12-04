@@ -92,6 +92,18 @@ it("tracks replay clock frames and reconnects after losing the stream", async ()
     expect(ReplaySocketFixture.instances).toHaveLength(2);
     expect(result.current.streamConnected).toBe(true);
 });
+it("asks for a fresh seek instead of reconnecting when the server expires the session", async () => {
+    const { result } = renderHook(useTimeline);
+    await act(async () => { });
+    act(() => result.current.seek("2026-01-01T00:30:00Z"));
+    await act(async () => { await vi.advanceTimersByTimeAsync(150); });
+    const socket = ReplaySocketFixture.instances[0];
+    act(() => socket.close(1008));
+    expect(result.current.streamConnected).toBe(false);
+    expect(result.current.seekError).toBe("Replay expired. Choose a time to reconnect.");
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(ReplaySocketFixture.instances).toHaveLength(1);
+});
 it("keeps the newest seek queued when an earlier request fails", async () => {
     let reject!: (value: Error) => void;
     vi.mocked(seekReplaySession).mockReturnValueOnce(new Promise((_, fail) => { reject = fail; }));

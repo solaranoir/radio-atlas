@@ -7,6 +7,10 @@ from app.replay.streaming.coordinator import ReplayStreamCoordinator
 from app.replay.streaming.models import ReplayObservationPage
 
 
+class ReplaySessionGone(Exception):
+    """The session no longer exists, for example deleted after expiring."""
+
+
 @dataclass(frozen=True)
 class ReplayStreamTick:
     position: datetime
@@ -22,10 +26,16 @@ def run_replay_stream_tick(
     service: ReplaySessionService,
     coordinator: ReplayStreamCoordinator,
 ) -> ReplayStreamTick | None:
+    """Advance a playing session one tick and fetch its new window.
+
+    Returns None when the session isn't playing (nothing to send). Raises
+    ``ReplaySessionGone`` when the session no longer exists.
+    """
+
     replay_session = service.get_session(session_id)
 
     if replay_session is None:
-        return None
+        raise ReplaySessionGone(session_id)
 
     if replay_session.state is not ReplayState.PLAYING:
         return None
@@ -39,7 +49,7 @@ def run_replay_stream_tick(
     )
 
     if advanced_session is None:
-        return None
+        raise ReplaySessionGone(session_id)
 
     window_end = advanced_session.position
 

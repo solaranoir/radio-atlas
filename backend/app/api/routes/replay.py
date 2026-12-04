@@ -2,17 +2,16 @@ import asyncio
 import time
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal, Self
 
 from fastapi import (
     APIRouter,
     Depends,
-    HTTPException,
     WebSocket,
     WebSocketDisconnect,
     status,
 )
-from pydantic import BaseModel
+from pydantic import AfterValidator, AwareDatetime, BaseModel, model_validator
 
 from app.api.dependencies import (
     get_replay_session_service,
@@ -24,7 +23,7 @@ from app.replay.monitoring import replay_monitor
 from app.replay.session.models import ReplaySession
 from app.replay.session.service import ReplaySessionService
 from app.replay.streaming.coordinator import ReplayStreamCoordinator
-from app.replay.streaming.tick import run_replay_stream_tick
+from app.replay.streaming.tick import ReplaySessionGone, run_replay_stream_tick
 
 router = APIRouter(
     prefix="/replay",
@@ -32,6 +31,23 @@ router = APIRouter(
 )
 REPLAY_STREAM_TICK_INTERVAL = timedelta(seconds=1)
 logger = get_logger(__name__)
+
+
+def _session_not_found() -> APIError:
+    return APIError(
+        status_code=status.HTTP_404_NOT_FOUND,
+        code="replay_session_not_found",
+        message="Replay session not found",
+    )
+
+
+def _to_utc(value: datetime) -> datetime:
+    return value.astimezone(UTC)
+
+
+# Timestamps must carry a timezone (a naive one is a 422 validation_error, #119)
+# and are stored in UTC.
+UtcDatetime = Annotated[AwareDatetime, AfterValidator(_to_utc)]
 
 
 def _invalid_request(error: ValueError) -> APIError:
@@ -44,8 +60,8 @@ def _invalid_request(error: ValueError) -> APIError:
 
 
 class CreateReplaySessionRequest(BaseModel):
-    start_time: datetime
-    end_time: datetime
+    start_time: UtcDatetime
+    end_time: UtcDatetime
 
 
 class ReplaySessionResponse(BaseModel):
@@ -60,9 +76,17 @@ class ReplaySessionResponse(BaseModel):
 
 
 class UpdateReplaySessionRequest(BaseModel):
-    action: str
-    position: datetime | None = None
+    action: Literal["play", "pause", "seek", "speed"]
+    position: UtcDatetime | None = None
     speed: float | None = None
+
+    @model_validator(mode="after")
+    def require_action_fields(self) -> Self:
+        if self.action == "seek" and self.position is None:
+            raise ValueError("position is required for seek")
+        if self.action == "speed" and self.speed is None:
+            raise ValueError("speed is required for speed change")
+        return self
 
 
 class ReplayObservationResponse(BaseModel):
@@ -121,10 +145,7 @@ def get_replay_session(
     replay_session = service.get_session(session_id)
 
     if replay_session is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Replay session not found",
-        )
+        raise _session_not_found()
 
     return replay_session
 
@@ -152,12 +173,7 @@ def update_replay_session(
             now=datetime.now(UTC),
         )
     elif request.action == "seek":
-        if request.position is None:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Position is required for seek",
-            )
-
+        assert request.position is not None  # required by the request model
         try:
             replay_session = service.seek_session(
                 session_id,
@@ -166,13 +182,8 @@ def update_replay_session(
             )
         except ValueError as error:
             raise _invalid_request(error) from error
-    elif request.action == "speed":
-        if request.speed is None:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Speed is required for speed change",
-            )
-
+    else:
+        assert request.speed is not None  # required by the request model
         try:
             replay_session = service.set_session_speed(
                 session_id,
@@ -181,17 +192,9 @@ def update_replay_session(
             )
         except ValueError as error:
             raise _invalid_request(error) from error
-    else:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Unsupported replay action",
-        )
 
     if replay_session is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Replay session not found",
-        )
+        raise _session_not_found()
 
     return replay_session
 
@@ -311,7 +314,13 @@ async def _stream_frames(
             tick_started = time.monotonic()
             # Database work and serialization run in a thread so one busy
             # stream doesn't stall other streams, pings and requests (#126).
-            built = await asyncio.to_thread(_next_frame, session_id, service, coordinator)
+            try:
+                built = await asyncio.to_thread(_next_frame, session_id, service, coordinator)
+            except ReplaySessionGone:
+                # Expired and cleaned up while the socket was open (#121): close
+                # as for an unknown session at connect, so the client recreates it.
+                await websocket.close(code=1008)
+                return
             if built is None:
                 continue
             frame, observation_count = built
