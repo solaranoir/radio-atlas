@@ -10,7 +10,6 @@ from app.infrastructure.cache.redis import get_redis_client
 from app.infrastructure.database.session import create_session
 from app.replay.session.service import ReplaySessionService
 from app.replay.streaming.coordinator import ReplayStreamCoordinator
-from app.replay.streaming.prefetch import ReplayObservationPrefetcher
 from app.replay.streaming.source import ReplayObservationSource
 
 
@@ -43,9 +42,6 @@ def get_replay_session_service(
 def get_replay_stream_coordinator(
     session: Annotated[Session, Depends(get_db)],
 ) -> ReplayStreamCoordinator:
-    source = ReplayObservationSource(session)
-    prefetcher = ReplayObservationPrefetcher(source=source)
-
     return ReplayStreamCoordinator(
-        prefetcher=prefetcher,
+        source=ReplayObservationSource(session),
     )

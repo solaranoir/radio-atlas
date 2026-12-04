@@ -2,7 +2,7 @@ import asyncio
 import time
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import (
     APIRouter,
@@ -239,6 +239,49 @@ async def stream_replay_session(
         replay_monitor.stream_closed(error=failed)
 
 
+async def _wait_for_disconnect(websocket: WebSocket) -> None:
+    """Return when the client disconnects. Other client messages are ignored."""
+
+    while True:
+        message = await websocket.receive()
+        if message["type"] == "websocket.disconnect":
+            return
+
+
+def _next_frame(
+    session_id: str,
+    service: ReplaySessionService,
+    coordinator: ReplayStreamCoordinator,
+) -> tuple[dict[str, Any], int] | None:
+    """Advance the session one tick and build its frame (blocking: database work)."""
+
+    tick = run_replay_stream_tick(
+        session_id=session_id,
+        elapsed=REPLAY_STREAM_TICK_INTERVAL,
+        now=datetime.now(UTC),
+        service=service,
+        coordinator=coordinator,
+    )
+    if tick is None:
+        return None
+    observations = [
+        ReplayObservationResponse.model_validate(
+            observation,
+            from_attributes=True,
+        ).model_dump(mode="json")
+        for observation in tick.page.observations
+    ]
+    frame = {
+        "type": "observations",
+        "session_id": session_id,
+        "position": tick.position.isoformat(),
+        "state": tick.state.value,
+        "observations": observations,
+        "truncated": tick.page.truncated,
+    }
+    return frame, len(observations)
+
+
 async def _stream_frames(
     websocket: WebSocket,
     session_id: str,
@@ -254,39 +297,28 @@ async def _stream_frames(
             "position": replay_session.position.isoformat(),
         }
     )
-    expected_position = replay_session.position
-    while True:
-        await asyncio.sleep(REPLAY_STREAM_TICK_INTERVAL.total_seconds())
-        tick_started = time.monotonic()
-        tick = run_replay_stream_tick(
-            session_id=session_id,
-            elapsed=REPLAY_STREAM_TICK_INTERVAL,
-            now=datetime.now(UTC),
-            service=service,
-            coordinator=coordinator,
-            expected_position=expected_position,
-        )
-        if tick is None:
-            continue
-        expected_position = tick.position
-
-        await websocket.send_json(
-            {
-                "type": "observations",
-                "session_id": session_id,
-                "position": tick.position.isoformat(),
-                "state": tick.state.value,
-                "observations": [
-                    ReplayObservationResponse.model_validate(
-                        observation,
-                        from_attributes=True,
-                    ).model_dump(mode="json")
-                    for observation in tick.page.observations
-                ],
-            }
-        )
-        # Advance, fetch, serialize and send: what playback waits on each second.
-        replay_monitor.record_frame(
-            time.monotonic() - tick_started,
-            len(tick.page.observations),
-        )
+    # Watch for the client leaving even while nothing is sent (paused or
+    # completed sessions); otherwise the loop would poll forever (#127).
+    disconnected = asyncio.create_task(_wait_for_disconnect(websocket))
+    try:
+        while True:
+            done, _ = await asyncio.wait(
+                {disconnected},
+                timeout=REPLAY_STREAM_TICK_INTERVAL.total_seconds(),
+            )
+            if done:
+                return
+            tick_started = time.monotonic()
+            # Database work and serialization run in a thread so one busy
+            # stream doesn't stall other streams, pings and requests (#126).
+            built = await asyncio.to_thread(_next_frame, session_id, service, coordinator)
+            if built is None:
+                continue
+            frame, observation_count = built
+            await websocket.send_json(frame)
+            # Advance, fetch, serialize and send: what playback waits on each second.
+            replay_monitor.record_frame(time.monotonic() - tick_started, observation_count)
+    finally:
+        disconnected.cancel()
+        with suppress(asyncio.CancelledError, Exception):
+            await disconnected

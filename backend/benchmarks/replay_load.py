@@ -66,6 +66,8 @@ async def run_session(client: httpx.AsyncClient, speed: float) -> dict[str, Any]
                 received = time.monotonic()
                 frame = json.loads(message)
                 result["frames"].append((received, len(message), len(frame["observations"])))
+                if frame.get("state") == "completed":
+                    break  # Reached the end of the day: no more frames follow.
         # Close while playing, then pause: the server notices a closed socket only
         # when it next sends, and sends only while playing. Pausing first would
         # leave its stream loop polling forever (see the baselines doc).

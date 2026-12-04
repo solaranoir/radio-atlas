@@ -9,6 +9,7 @@ from app.replay.streaming.models import (
 )
 from app.replay.streaming.queries import (
     build_replay_activity_query,
+    build_replay_latest_observations_query,
     build_replay_observations_query,
 )
 
@@ -53,6 +54,31 @@ class ReplayObservationSource:
         return ReplayObservationPage(
             observations=observations,
             next_cursor=next_cursor,
+        )
+
+    def fetch_latest(
+        self,
+        *,
+        start_time: datetime,
+        end_time: datetime,
+        limit: int,
+    ) -> ReplayObservationPage:
+        """The newest ``limit`` observations in the window, oldest first."""
+
+        if limit <= 0:
+            raise ValueError("limit must be greater than zero")
+
+        query = build_replay_latest_observations_query(
+            start_time=start_time,
+            end_time=end_time,
+            limit=limit + 1,
+        )
+        results = list(self._session.scalars(query).all())
+
+        return ReplayObservationPage(
+            observations=list(reversed(results[:limit])),
+            next_cursor=None,
+            truncated=len(results) > limit,
         )
 
     def fetch_activity_buckets(

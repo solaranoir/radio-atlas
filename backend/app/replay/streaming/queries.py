@@ -40,6 +40,25 @@ def build_replay_observations_query(
     ).limit(limit)
 
 
+def build_replay_latest_observations_query(
+    *,
+    start_time: datetime,
+    end_time: datetime,
+    limit: int,
+) -> Select[tuple[Spot]]:
+    """The newest ``limit`` observations in the window, newest first."""
+
+    return (
+        select(Spot)
+        .where(
+            Spot.observed_at >= start_time,
+            Spot.observed_at < end_time,
+        )
+        .order_by(Spot.observed_at.desc(), Spot.id.desc())
+        .limit(limit)
+    )
+
+
 def _floor_to_hour(value: datetime) -> datetime:
     return value.replace(
         minute=0,

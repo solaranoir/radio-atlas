@@ -132,3 +132,45 @@ def test_fetch_page_paginates_observations_with_same_timestamp(
         spots[2].id,
     ]
     assert second_page.next_cursor is None
+
+
+def test_fetch_latest_returns_newest_in_window_oldest_first(db_session: Session) -> None:
+    provider = Provider(
+        name="replay_latest_provider",
+        display_name="Replay Latest Provider",
+        provider_type="spot",
+    )
+    db_session.add(provider)
+    db_session.flush()
+
+    spots = [
+        Spot(
+            provider_id=provider.id,
+            sequence_number=minute,
+            sender_callsign=f"LATEST{minute}",
+            receiver_callsign="KK7QEA",
+            frequency_hz=14_074_000,
+            band="20m",
+            mode="FT8",
+            snr_db=-10,
+            observed_at=datetime(2026, 9, 21, 14, minute, tzinfo=UTC),
+        )
+        # Minute 59 falls outside the window below.
+        for minute in (1, 2, 3, 4, 59)
+    ]
+    db_session.add_all(spots)
+    db_session.flush()
+
+    source = ReplayObservationSource(db_session)
+    window = {
+        "start_time": datetime(2026, 9, 21, 14, 0, tzinfo=UTC),
+        "end_time": datetime(2026, 9, 21, 14, 30, tzinfo=UTC),
+    }
+
+    capped = source.fetch_latest(**window, limit=2)
+    assert [spot.id for spot in capped.observations] == [spots[2].id, spots[3].id]
+    assert capped.truncated is True
+
+    everything = source.fetch_latest(**window, limit=10)
+    assert [spot.id for spot in everything.observations] == [spot.id for spot in spots[:4]]
+    assert everything.truncated is False
