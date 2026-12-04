@@ -17,3 +17,17 @@ design decisions) and [`Timeline_Story_4_4.md`](./Timeline_Story_4_4.md).
 Each plan lists its scope, the risks it guards against, the tests that cover
 each requirement, known gaps, how to run the tests in Docker, and exit
 criteria.
+
+## Live service tests
+
+Tests marked `live` call NOAA SWPC and the PSK Reporter MQTT feed. They are
+skipped unless `RADIO_ATLAS_LIVE_TESTS=1`, so an outage at either service
+can't fail CI (#111); unit tests cover the parsing of every NOAA feed and
+PSK Reporter message with recorded responses. To run them:
+
+```bash
+RADIO_ATLAS_LIVE_TESTS=1 pytest -m live
+```
+
+The `Live service tests` workflow runs them daily and on demand (Actions,
+"Run workflow"), so a change in either feed still gets noticed.

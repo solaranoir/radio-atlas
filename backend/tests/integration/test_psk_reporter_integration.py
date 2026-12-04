@@ -7,6 +7,7 @@ from app.providers.psk_reporter import PSKReporterProvider
 
 
 @pytest.mark.integration
+@pytest.mark.live
 @pytest.mark.asyncio
 async def test_provider_fetches_live_spot() -> None:
     provider = PSKReporterProvider()
@@ -37,6 +38,7 @@ async def test_provider_fetches_live_spot() -> None:
 
 
 @pytest.mark.integration
+@pytest.mark.live
 @pytest.mark.asyncio
 async def test_live_spot_contains_expected_fields() -> None:
     provider = PSKReporterProvider()
@@ -81,6 +83,7 @@ def test_provider_configuration() -> None:
 
 
 @pytest.mark.integration
+@pytest.mark.live
 @pytest.mark.asyncio
 async def test_provider_processes_multiple_messages() -> None:
     provider = PSKReporterProvider()

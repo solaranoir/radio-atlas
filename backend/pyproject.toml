@@ -79,5 +79,6 @@ addopts = [
 ]
 markers = [
     "integration: tests that require infrastructure or multiple components",
+    "live: calls live external services (NOAA, PSK Reporter); skipped unless RADIO_ATLAS_LIVE_TESTS=1",
 ]
 asyncio_mode = "auto"
