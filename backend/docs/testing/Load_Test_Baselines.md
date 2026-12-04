@@ -13,7 +13,8 @@ perform acceptably under a production day's volume:
 - **The daily rollup takes about 1.7 hours**, just inside the 2-hour target.
 - **One peak-hour rollup got the database killed for memory** (1 of 2 attempts).
 - **The station leaderboard takes 7–75 s per request.** Ten concurrent
-  dashboards got the database killed for memory.
+  dashboards got the database killed for memory. *Fixed by #124 and #125:
+  0.1–0.3 s per request, and 10 users with no errors.*
 - **Replay at 60× during the busiest hour** delivers a frame every 6 s with
   one viewer and drops the connection with five.
 - **Replay at 1× and the band and solar statistics** are fine.
@@ -129,6 +130,28 @@ At 10 users, the kernel killed a backend running that query on
 `analytics_station_daily`. Postgres restarted every connection, so the API
 also failed bands, solar and `/health/replay` until it came back.
 
+#### After the leaderboard fix (#124) and memory safety (#125)
+
+Same data, limits and harness. Reseeded on 4 Dec 2026, with the API's 30 s
+statement timeout as on Render. Results:
+[`statistics-after-124.json`](../../benchmarks/results/statistics-after-124.json).
+
+| Users | Dashboards loaded | Dashboard p50 / p95 | Errors | Target |
+| ---: | ---: | --- | --- | --- |
+| 1 | 287 | 0.15 s / 0.54 s | 0 | – |
+| 5 | 203 | 1.4 s / 2.9 s (all presets) | 0 | p95 ≤ 2 s on 24h ✅ (every 24h endpoint p95 ≤ 1.5 s) |
+| 10 | 178 | 2.7 s / 7.8 s | 0 (no memory kills) | – |
+
+| Endpoint, p50 for 1 user | 24h | 7d | 30d |
+| --- | ---: | ---: | ---: |
+| `/statistics/stations?limit=15` | 0.10 s (was 7.5 s) | 0.30 s (was 53 s) | 0.07 s |
+| `/statistics/bands` | 0.06 s | 0.25 s | 0.06 s |
+| `/statistics/solar-correlation` | 0.08 s | 0.23 s | 0.13 s |
+
+The leaderboard is no longer the bottleneck. With 5 or more users, all three
+endpoints slow together as they share the database's 0.1 CPU. The 5-user
+dashboard p95 across all presets (2.9 s) is driven by the 7d and 30d presets.
+
 ### Replay
 
 `benchmarks/replay_load.py`. Each session covers the seeded day, seeks to
@@ -164,10 +187,8 @@ playing and pausing afterwards.
 
 None of these needs more database spend.
 
-1. **Station leaderboard** (#124). Keep a small precomputed table of top callsigns
-   per day (written by the daily job), or sum over the daily rollup for any
-   range of a day or more. Either avoids grouping millions of rows on every
-   dashboard load.
+1. **Station leaderboard** (#124). Done: per-bucket top-500 tables, written
+   by the aggregation jobs. See the "after" results above.
 2. **Database memory safety** (#125).
    - Set a per-role `statement_timeout` for the API (for example, 30 s) so one
      slow request can't hold memory.

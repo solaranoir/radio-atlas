@@ -14,6 +14,10 @@ from app.analytics.aggregation.scheduler import (
     HOURLY_AGGREGATION_INTERVAL_SECONDS,
     run_aggregation_schedules,
 )
+from app.analytics.aggregation.station_tops import (
+    backfill_station_tops,
+    missing_station_top_buckets,
+)
 from app.analytics.anomalies.runtime import run_anomaly_scoring, run_baseline_refresh
 from app.config import get_settings
 from app.infrastructure.database.session import create_session
@@ -65,10 +69,53 @@ def _daily(session: Session, *, now: datetime) -> AggregationCounts:
     return run_daily_incremental_refresh(session, now=now)
 
 
+# Leaderboards built per hourly run while backfilling existing rollups (#124).
+# Each bucket sums one bucket's station rollups (tens of thousands of rows).
+STATION_TOP_BACKFILL_HOURLY = 48
+STATION_TOP_BACKFILL_DAILY = 7
+
+
+def run_station_top_backfill() -> None:
+    """Build missing station leaderboards; logs only when there is work.
+
+    A failure is logged and left for the next hourly run.
+    """
+
+    with create_session() as session:
+        try:
+            pending = missing_station_top_buckets(session, resolution="day", limit=1)
+            pending += missing_station_top_buckets(session, resolution="hour", limit=1)
+        except Exception:
+            logger.exception(
+                "Station leaderboard backfill lookup failed",
+                extra={"operation": "aggregation", "job": "aggregation.station_tops_backfill"},
+            )
+            return
+        if not pending:
+            return
+        try:
+            with job_run(
+                logger,
+                "aggregation.station_tops_backfill",
+                operation="aggregation",
+                retry_in_seconds=_INTERVALS["hourly"],
+            ) as run:
+                counts = backfill_station_tops(
+                    session,
+                    max_hourly=STATION_TOP_BACKFILL_HOURLY,
+                    max_daily=STATION_TOP_BACKFILL_DAILY,
+                )
+                run.record(**counts)
+        except Exception:
+            # job_run has logged the failure.
+            session.rollback()
+
+
 async def run_hourly_job() -> None:
     # Aggregation is blocking SQL that can run for minutes on busy hours; keep
     # it off the event loop so MQTT intake is not starved meanwhile.
     await asyncio.to_thread(_run_refresh, _hourly, job_name="hourly")
+    await asyncio.to_thread(run_station_top_backfill)
     if get_settings().radio_atlas_anomalies_enabled:
         await asyncio.to_thread(run_anomaly_scoring, "hour")
 

@@ -657,6 +657,31 @@ class AnalyticsStationDaily(Base):
     )
 
 
+class AnalyticsStationTopHourly(Base):
+    """The busiest callsigns of one hour, sender plus receiver observations.
+
+    Holds at most ``STATION_TOP_SIZE`` callsigns per bucket, so the station
+    leaderboard sums a few hundred rows per bucket instead of every station
+    rollup (Story 8.3 load tests, issue #124). Rebuilt with the hour's rollups.
+    """
+
+    __tablename__ = "analytics_station_top_hourly"
+
+    bucket_start: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    callsign: Mapped[str] = mapped_column(String(32), primary_key=True)
+    observation_count: Mapped[int] = mapped_column(BigInteger, nullable=False)
+
+
+class AnalyticsStationTopDaily(Base):
+    """The busiest callsigns of one UTC day; see ``AnalyticsStationTopHourly``."""
+
+    __tablename__ = "analytics_station_top_daily"
+
+    bucket_start: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    callsign: Mapped[str] = mapped_column(String(32), primary_key=True)
+    observation_count: Mapped[int] = mapped_column(BigInteger, nullable=False)
+
+
 class ReplaySessionRecord(Base):
     __tablename__ = "replay_sessions"
 

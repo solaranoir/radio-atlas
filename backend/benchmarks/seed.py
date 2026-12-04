@@ -26,6 +26,7 @@ from sqlalchemy import Table, text
 from sqlalchemy.orm import Session
 
 from app.analytics.aggregation.jobs import run_daily_aggregation, run_hourly_aggregation
+from app.analytics.aggregation.station_tops import backfill_station_tops
 from app.infrastructure.database.base import Base
 from app.infrastructure.database.models import (
     AnalyticsBandDaily,
@@ -116,7 +117,8 @@ def main() -> None:
         session.execute(
             text(
                 "TRUNCATE spots, solar_conditions, analytics_band_hourly, analytics_band_daily, "
-                "analytics_station_hourly, analytics_station_daily, spot_retention_days, "
+                "analytics_station_hourly, analytics_station_daily, "
+                "analytics_station_top_hourly, analytics_station_top_daily, spot_retention_days, "
                 "replay_sessions, providers RESTART IDENTITY CASCADE"
             )
         )
@@ -198,6 +200,8 @@ def main() -> None:
             },
         )
         session.commit()
+        # Leaderboards for the copied buckets, as the worker's backfill would build them.
+        backfill_station_tops(session, max_hourly=24 * HISTORY_DAYS, max_daily=HISTORY_DAYS)
         print(f"history copied ({time.monotonic() - started:.0f} s)")
 
     with db.connect().execution_options(isolation_level="AUTOCOMMIT") as connection:

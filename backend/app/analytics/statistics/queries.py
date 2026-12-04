@@ -4,6 +4,7 @@ from typing import Literal
 
 from sqlalchemy import Select, func, select
 
+from app.analytics.aggregation.station_tops import station_top_model
 from app.infrastructure.database.base import Base
 from app.infrastructure.database.models import (
     AnalyticsBandDaily,
@@ -84,9 +85,13 @@ def build_top_stations_query(
     resolution: BucketResolution,
     limit: int,
 ) -> Select[tuple[str]]:
-    """Busiest callsigns by observations sent plus received; ties by callsign."""
+    """Busiest callsigns by observations sent plus received; ties by callsign.
 
-    model = AnalyticsStationHourly if resolution == "hour" else AnalyticsStationDaily
+    Reads the per-bucket leaderboards (each bucket's 500 busiest callsigns)
+    rather than every station rollup; see ``app.analytics.aggregation.station_tops``.
+    """
+
+    model = station_top_model(resolution)
     total = func.sum(model.observation_count)
 
     return (

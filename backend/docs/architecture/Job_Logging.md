@@ -13,6 +13,7 @@ The worker logs JSON to stdout (`app/logging/logger.py`). Each job runs inside
 | --- | --- | --- | --- |
 | `aggregation.hourly` | `aggregation` | Hourly | Rolls up the last two completed hours from raw spots |
 | `aggregation.daily` | `aggregation` | Daily | Rolls up the last two completed days, skipping days retention has rolled up |
+| `aggregation.station_tops_backfill` | `aggregation` | Hourly, after `aggregation.hourly`, only while buckets lack a station leaderboard | Builds up to 7 daily and 48 hourly leaderboards, newest first |
 | `anomalies.scoring.hour` | `anomalies` | Hourly, after aggregation, when `RADIO_ATLAS_ANOMALIES_ENABLED` | Scores the last three hours |
 | `anomalies.scoring.day` | `anomalies` | Daily, after aggregation, when enabled | Scores yesterday |
 | `anomalies.baselines` | `anomalies` | Daily, after scoring, when `RADIO_ATLAS_BASELINES_ENABLED` | Rebuilds baselines as of today |
@@ -46,6 +47,7 @@ successful hourly aggregation, then a failure and the recovery after it.
 | Job | Fields on completion |
 | --- | --- |
 | `aggregation.*` | `buckets` (hours or days rolled up), `band_rows`, `station_rows` (rollup rows written), `spots_aggregated` (spots counted into band rollups; spots without a band are excluded), `days_skipped` (daily only: days already rolled up by retention) |
+| `aggregation.station_tops_backfill` | `daily_buckets`, `hourly_buckets` (leaderboards built) |
 | `anomalies.scoring.*` | `scored_buckets`, `candidates`, `persisted`, `replaced`; context `detector_version`, `resolution`, `start`, `end`. Completes with a warning when some buckets had no stored baselines. |
 | `anomalies.baselines` | `baseline_version`, `snapshots`, `band_dimensions`, `station_dimensions`, `pruned_rows`, `quality_*`; context `as_of` |
 | `retention` | `cutoff`, `days_processed`, `record_count` (spots deleted); context `retention_days`. Each day processed also logs `Spot retention day processed`. |
