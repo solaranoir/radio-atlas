@@ -19,7 +19,6 @@ dependencies = [
     "pydantic",
     "pydantic-settings",
     "psycopg[binary]",
-    "redis",
     "alembic",
     "asyncpg",
     "sqlalchemy==2.0.52",

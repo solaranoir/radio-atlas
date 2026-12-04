@@ -148,7 +148,7 @@ Each phase adds capabilities to the same data and visualization platform.
 | Frontend | React 19, TypeScript, Vite, Zustand |
 | Globe rendering | Three.js |
 | Backend | FastAPI, Python 3.12+ |
-| Data | PostgreSQL, Redis |
+| Data | PostgreSQL |
 | Data sources | NOAA, PSK Reporter |
 | Testing | Pytest, Vitest, React Testing Library, Playwright |
 | Containers | Docker |
@@ -197,7 +197,6 @@ docker compose up --build     # stop with: docker compose down
 | FastAPI | `http://localhost:8000` |
 | OpenAPI documentation | `http://localhost:8000/docs` (written reference: [`backend/docs/api`](backend/docs/api/README.md)) |
 | PostgreSQL | `localhost:5432` |
-| Redis | `localhost:6379` |
 
 Start the frontend with `cd frontend && npm install && npm run dev`.
 

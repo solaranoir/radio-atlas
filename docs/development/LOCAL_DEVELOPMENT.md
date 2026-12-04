@@ -20,7 +20,6 @@
 | FastAPI | http://localhost:8000 |
 | OpenAPI UI | http://localhost:8000/docs |
 | PostgreSQL | localhost:5432 |
-| Redis | localhost:6379 |
 
 ## Stop the Stack
 
@@ -34,7 +33,7 @@ docker compose down
 docker compose down -v
 ```
 
-> Warning: This permanently deletes the local PostgreSQL and Redis named volumes.
+> Warning: This permanently deletes the local PostgreSQL named volume.
 
 ## Logs
 
@@ -46,12 +45,6 @@ docker compose logs -f
 
 ```bash
 docker compose exec db psql -U radio_atlas -d radio_atlas
-```
-
-## Redis Shell
-
-```bash
-docker compose exec redis redis-cli
 ```
 
 ## Troubleshooting

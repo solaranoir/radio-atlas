@@ -14,7 +14,7 @@ API that read the rollups. The runtime flows are diagrammed in
 | Raw-spot retention | `app/ingestion/retention.py` |
 | Storage guard | `app/ingestion/storage_guard.py` |
 | Metrics | `app/analytics/statistics/metrics.py` (activity, signal quality, baselines, correlation) |
-| Service and cache | `app/analytics/statistics/service.py`, `queries.py`, `cache.py` |
+| Service | `app/analytics/statistics/service.py`, `queries.py` |
 | API | `app/api/routes/statistics.py`: `GET /api/v1/statistics/bands`, `/stations`, `/solar-correlation` |
 
 Out of scope: anomaly baselines and scoring (see
@@ -70,7 +70,6 @@ What would go wrong in production, and what guards against it:
 |---|---|
 | Signal quality, band and station activity, baselines (missing buckets count as zero), Pearson correlation (undefined for one pair or zero variance), SNR weighted by sample count | `tests/unit/analytics/statistics/test_metrics.py` |
 | Band series matches per-bucket statistics; solar correlation pairs matching buckets only, combines radio rows per bucket, lists points oldest first | `tests/unit/analytics/statistics/test_service.py` |
-| Cache hit, miss, TTL, malformed entries recomputed | `test_cache.py`, `test_service.py` |
 | Service reads persisted band and station rollups, averages solar values by hour, ranks busiest stations, computes from seeded history | `tests/integration/analytics/test_statistics.py` |
 | API: empty range is 200; filters forwarded; serialization; invalid range and limit rejected; callsign overrides limit; directions combined per callsign | `tests/unit/api/test_statistics.py` |
 
@@ -86,10 +85,6 @@ is a candidate for later work.
   hour) one hourly rollup took 139–569 s on the 0.1 CPU database. CI uses small
   synthetic data, so a slow query plan would not fail any test. Computing
   rollups as spots arrive (#110) removes most of this risk.
-- **The Redis cache is not on any API path.** Only the single-bucket
-  `get_band_statistics` uses it; the endpoints call the series, station and
-  correlation methods. Cache tests therefore cover code the API does not
-  currently run.
 - **The storage guard is tested with a mocked database size.** The real
   `pg_database_size` query runs only in production.
 - **Daily rollups rebuilt by hand** after the November 2026 outage (from hourly
