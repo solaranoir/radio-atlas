@@ -8,6 +8,9 @@
 | Timeline API | [`Timeline_Test_Plan.md`](./Timeline_Test_Plan.md) |
 | Frontend integration (timeline, replay on the globe, anomalies, dashboard) | [`Frontend_Integration_Test_Plan.md`](./Frontend_Integration_Test_Plan.md) |
 
+Performance: [`Load_Test_Baselines.md`](./Load_Test_Baselines.md) (Story 8.3 load
+tests at Render's plan limits, with results and how to rerun them).
+
 Background notes: [`Timeline_Frontend.md`](./Timeline_Frontend.md) (timeline UI
 design decisions) and [`Timeline_Story_4_4.md`](./Timeline_Story_4_4.md).
 

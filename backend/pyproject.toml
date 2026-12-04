@@ -63,7 +63,7 @@ strict = true
 warn_unused_configs = true
 show_error_codes = true
 pretty = true
-files = ["app", "tests"]
+files = ["app", "tests", "benchmarks"]
 plugins = ["pydantic.mypy"]
 
 [tool.pytest.ini_options]
