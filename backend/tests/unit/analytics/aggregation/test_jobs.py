@@ -17,7 +17,8 @@ from app.analytics.aggregation.jobs import (
 )
 
 
-def test_hourly_aggregation_executes_three_queries() -> None:
+def test_hourly_aggregation_executes_rollup_and_leaderboard_queries() -> None:
+    # Band, sender and receiver rollups, then the leaderboard's delete and insert.
     session = MagicMock(spec=Session)
 
     run_hourly_aggregation(
@@ -32,10 +33,11 @@ def test_hourly_aggregation_executes_three_queries() -> None:
         ),
     )
 
-    assert session.execute.call_count == 3
+    assert session.execute.call_count == 5
 
 
-def test_daily_aggregation_executes_three_queries() -> None:
+def test_daily_aggregation_executes_rollup_and_leaderboard_queries() -> None:
+    # Band, sender and receiver rollups, then the leaderboard's delete and insert.
     session = MagicMock(spec=Session)
 
     run_daily_aggregation(
@@ -50,7 +52,7 @@ def test_daily_aggregation_executes_three_queries() -> None:
         ),
     )
 
-    assert session.execute.call_count == 3
+    assert session.execute.call_count == 5
 
 
 def test_floor_to_hour_normalizes_to_utc_hour() -> None:

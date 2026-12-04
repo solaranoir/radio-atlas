@@ -88,6 +88,14 @@ filters.
 | `callsign` | One station. `limit` is ignored when it is set. |
 | `limit` | 1–500. Return only the busiest stations, ranked by reports sent plus received (ties by callsign), busiest first. |
 
+**How `limit` ranks.** The aggregation jobs store each hour's and each day's 500
+busiest callsigns, and the ranking sums those lists over the range. It is exact
+for a single bucket. Over several buckets, a station that falls just outside
+the top 500 in some of them is counted only where it made the list, so it could
+rank slightly low; the leaders are unaffected in practice. After an upgrade, the
+worker builds the lists for existing rollups newest first (48 hours and 7 days
+per hourly run), so older ranges rank only once their buckets are done.
+
 Without either parameter the endpoint returns every callsign in the range. That
 can be tens of thousands of rows for a day of production data, so clients
 should pass `limit`.
@@ -180,6 +188,7 @@ Errors use the standard envelope, `{"error": {"code": "...", "message": "..."}}`
 | --- | --- | --- |
 | 400 | `invalid_time_range` | `start_time` after `end_time` |
 | 422 | `validation_error` | Missing `start_time`, `end_time` or `observation_type`; unknown `resolution`; `limit` outside 1–500; a timestamp that doesn't parse. `details` lists each problem. |
+| 503 | `query_timeout` | A database query ran past the API's statement timeout (30 s on Render). Try a shorter range. |
 
 ```json
 {

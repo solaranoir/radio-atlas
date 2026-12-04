@@ -15,6 +15,7 @@ from app.analytics.aggregation.queries import (
     build_hourly_band_aggregation_query,
     build_hourly_station_aggregation_query,
 )
+from app.analytics.aggregation.station_tops import refresh_station_top
 from app.infrastructure.database.models import (
     AnalyticsBandDaily,
     AnalyticsBandHourly,
@@ -145,6 +146,8 @@ def run_hourly_aggregation(
         )
         station_count += len(station_rows)
 
+    refresh_station_top(session, resolution="hour", bucket_start=start_time)
+
     return _bucket_counts(band_rows, station_count)
 
 
@@ -186,6 +189,8 @@ def run_daily_aggregation(
             direction=direction,
         )
         station_count += len(station_rows)
+
+    refresh_station_top(session, resolution="day", bucket_start=start_time)
 
     return _bucket_counts(band_rows, station_count)
 

@@ -1,0 +1,217 @@
+{
+  "recorded_at": "2026-12-04T20:02:49+00:00",
+  "seconds_per_level": 60,
+  "timeout_seconds": 120.0,
+  "levels": [
+    {
+      "users": 1,
+      "seconds": 60.1,
+      "requests": 861,
+      "errors": 0,
+      "requests_per_second": 14.32,
+      "dashboard_load": {
+        "count": 287,
+        "p50_ms": 148.8,
+        "p95_ms": 536.9,
+        "max_ms": 1012.1
+      },
+      "endpoints": {
+        "bands 24h": {
+          "count": 96,
+          "p50_ms": 61.0,
+          "p95_ms": 215.4,
+          "max_ms": 350.0
+        },
+        "bands 30d": {
+          "count": 95,
+          "p50_ms": 64.2,
+          "p95_ms": 175.2,
+          "max_ms": 220.8
+        },
+        "bands 7d": {
+          "count": 96,
+          "p50_ms": 250.5,
+          "p95_ms": 551.6,
+          "max_ms": 674.1
+        },
+        "solar 24h": {
+          "count": 96,
+          "p50_ms": 78.6,
+          "p95_ms": 221.1,
+          "max_ms": 349.4
+        },
+        "solar 30d": {
+          "count": 95,
+          "p50_ms": 130.5,
+          "p95_ms": 450.1,
+          "max_ms": 624.7
+        },
+        "solar 7d": {
+          "count": 96,
+          "p50_ms": 232.8,
+          "p95_ms": 504.7,
+          "max_ms": 616.0
+        },
+        "stations 24h": {
+          "count": 96,
+          "p50_ms": 96.4,
+          "p95_ms": 223.4,
+          "max_ms": 405.2
+        },
+        "stations 30d": {
+          "count": 95,
+          "p50_ms": 67.4,
+          "p95_ms": 176.2,
+          "max_ms": 221.4
+        },
+        "stations 7d": {
+          "count": 96,
+          "p50_ms": 300.0,
+          "p95_ms": 682.7,
+          "max_ms": 1011.8
+        }
+      },
+      "errors_by_endpoint": {}
+    },
+    {
+      "users": 5,
+      "seconds": 62.0,
+      "requests": 609,
+      "errors": 0,
+      "requests_per_second": 9.83,
+      "dashboard_load": {
+        "count": 203,
+        "p50_ms": 1364.8,
+        "p95_ms": 2903.5,
+        "max_ms": 4771.0
+      },
+      "endpoints": {
+        "bands 24h": {
+          "count": 67,
+          "p50_ms": 398.4,
+          "p95_ms": 1126.3,
+          "max_ms": 1549.2
+        },
+        "bands 30d": {
+          "count": 68,
+          "p50_ms": 358.4,
+          "p95_ms": 1267.1,
+          "max_ms": 1928.9
+        },
+        "bands 7d": {
+          "count": 68,
+          "p50_ms": 869.9,
+          "p95_ms": 2270.9,
+          "max_ms": 2507.3
+        },
+        "solar 24h": {
+          "count": 67,
+          "p50_ms": 355.8,
+          "p95_ms": 1105.7,
+          "max_ms": 1442.4
+        },
+        "solar 30d": {
+          "count": 68,
+          "p50_ms": 1741.2,
+          "p95_ms": 3104.5,
+          "max_ms": 4104.7
+        },
+        "solar 7d": {
+          "count": 68,
+          "p50_ms": 1113.1,
+          "p95_ms": 2057.7,
+          "max_ms": 2533.4
+        },
+        "stations 24h": {
+          "count": 67,
+          "p50_ms": 561.0,
+          "p95_ms": 1542.5,
+          "max_ms": 1803.8
+        },
+        "stations 30d": {
+          "count": 68,
+          "p50_ms": 615.1,
+          "p95_ms": 1600.0,
+          "max_ms": 2390.7
+        },
+        "stations 7d": {
+          "count": 68,
+          "p50_ms": 1979.2,
+          "p95_ms": 3027.6,
+          "max_ms": 4770.4
+        }
+      },
+      "errors_by_endpoint": {}
+    },
+    {
+      "users": 10,
+      "seconds": 61.2,
+      "requests": 534,
+      "errors": 0,
+      "requests_per_second": 8.73,
+      "dashboard_load": {
+        "count": 178,
+        "p50_ms": 2719.6,
+        "p95_ms": 7772.1,
+        "max_ms": 12043.0
+      },
+      "endpoints": {
+        "bands 24h": {
+          "count": 59,
+          "p50_ms": 1163.9,
+          "p95_ms": 5259.5,
+          "max_ms": 7268.3
+        },
+        "bands 30d": {
+          "count": 58,
+          "p50_ms": 1290.7,
+          "p95_ms": 4188.6,
+          "max_ms": 4983.4
+        },
+        "bands 7d": {
+          "count": 61,
+          "p50_ms": 2021.9,
+          "p95_ms": 7645.7,
+          "max_ms": 7932.4
+        },
+        "solar 24h": {
+          "count": 59,
+          "p50_ms": 1148.7,
+          "p95_ms": 5958.9,
+          "max_ms": 7530.8
+        },
+        "solar 30d": {
+          "count": 58,
+          "p50_ms": 2582.2,
+          "p95_ms": 7204.1,
+          "max_ms": 8333.4
+        },
+        "solar 7d": {
+          "count": 61,
+          "p50_ms": 2345.9,
+          "p95_ms": 7306.5,
+          "max_ms": 7750.4
+        },
+        "stations 24h": {
+          "count": 59,
+          "p50_ms": 1541.3,
+          "p95_ms": 6138.7,
+          "max_ms": 7265.0
+        },
+        "stations 30d": {
+          "count": 58,
+          "p50_ms": 1317.1,
+          "p95_ms": 4199.3,
+          "max_ms": 5697.4
+        },
+        "stations 7d": {
+          "count": 61,
+          "p50_ms": 3609.9,
+          "p95_ms": 8147.5,
+          "max_ms": 12041.7
+        }
+      },
+      "errors_by_endpoint": {}
+    }
+  ]
+}

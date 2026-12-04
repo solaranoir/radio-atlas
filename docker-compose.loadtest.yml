@@ -33,6 +33,8 @@ services:
       RADIO_ATLAS_LOG_LEVEL: WARNING
       RADIO_ATLAS_INGESTION_ENABLED: "false"
       RADIO_ATLAS_AGGREGATION_ENABLED: "false"
+      # As on Render (render.yaml).
+      RADIO_ATLAS_DB_STATEMENT_TIMEOUT_SECONDS: "30"
       RUN_MIGRATIONS_ON_START: "true"
     depends_on:
       db:

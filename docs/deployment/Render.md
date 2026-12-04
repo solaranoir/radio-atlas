@@ -27,6 +27,8 @@ The database plan has 256 MB of memory, and load tests (Story 8.3, `backend/docs
 
 Rollup upserts send at most 1,000 rows per statement.
 
+The station leaderboard reads per-bucket top-500 tables (`analytics_station_top_hourly` and `_daily`, about 12,000 rows a day) instead of every station rollup. After the deploy that adds them, the worker fills them for existing rollups, newest first, 48 hours and 7 days per hourly run, logged as `aggregation.station_tops_backfill`. Leaderboards for older ranges are empty until their buckets are filled.
+
 ## Spot retention and MQTT topics
 
 The worker deletes raw spots older than `RADIO_ATLAS_SPOT_RETENTION_DAYS` (application default 14; render.yaml sets 3; 0 disables; minimum 1). Retention runs 5 minutes after the worker starts and then hourly. Each expired UTC day is processed oldest-first. Each hour of the day that has no hourly rollup yet is rolled up from raw spots and committed on its own. The day's daily rollup is then rebuilt and the day is recorded in `spot_retention_days` in one transaction, and its spots are deleted in 10,000-row committed batches. Hours the hourly refresh already rolled up are not recomputed, so a run on a healthy system does little aggregation work. Rollups are kept indefinitely, so analytics, the timeline and anomaly detection keep their full history. Raw-spot replay covers only the retention window.
