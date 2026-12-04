@@ -5,6 +5,7 @@ from app.providers.noaa import NOAAProvider
 
 @pytest.mark.asyncio
 @pytest.mark.integration
+@pytest.mark.live
 async def test_noaa_provider_fetches_live_data() -> None:
     async with NOAAProvider() as provider:
         observations = await provider.fetch()
