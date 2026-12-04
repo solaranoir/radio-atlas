@@ -1,0 +1,66 @@
+# Story 8.3 load tests. Standalone project; nothing here touches Render.
+# Database and API run under Render's plan limits unless overridden for seeding:
+#   LOADTEST_DB_CPUS=2 LOADTEST_DB_MEMORY=2g  while seeding
+# See backend/docs/testing/Load_Test_Baselines.md for the procedure and results.
+services:
+  db:
+    image: postgres:18.6
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER from .env.example}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD from .env.example}
+      POSTGRES_DB: radio_atlas_loadtest
+    # radio-atlas-db plan 0.1c-256mb. Shared buffers sized for a 256 MB server.
+    cpus: ${LOADTEST_DB_CPUS:-0.1}
+    mem_limit: ${LOADTEST_DB_MEMORY:-256m}
+    command: [postgres, -c, shared_buffers=64MB, -c, effective_cache_size=192MB]
+    volumes:
+      - loadtest-pgdata:/var/lib/postgresql
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U "$${POSTGRES_USER}" -d radio_atlas_loadtest']
+      interval: 2s
+      timeout: 3s
+      retries: 60
+
+  api:
+    build:
+      context: ./backend
+    # radio-atlas-api plan 0.5c-512mb: one uvicorn process, as in production.
+    cpus: 0.5
+    mem_limit: 512m
+    environment:
+      RADIO_ATLAS_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/radio_atlas_loadtest
+      RADIO_ATLAS_ENV: loadtest
+      RADIO_ATLAS_LOG_LEVEL: WARNING
+      RADIO_ATLAS_INGESTION_ENABLED: "false"
+      RADIO_ATLAS_AGGREGATION_ENABLED: "false"
+      RUN_MIGRATIONS_ON_START: "true"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/replay')"]
+      interval: 5s
+      timeout: 30s
+      retries: 30
+
+  runner:
+    build:
+      context: ./backend
+    environment:
+      RADIO_ATLAS_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/radio_atlas_loadtest
+      RADIO_ATLAS_ENV: loadtest
+      RADIO_ATLAS_LOG_LEVEL: WARNING
+      LOADTEST_API_URL: http://api:8000
+      LOADTEST_SPOTS_PER_DAY: ${LOADTEST_SPOTS_PER_DAY:-12700000}
+      LOADTEST_STATISTICS_USERS: ${LOADTEST_STATISTICS_USERS:-1,5,10}
+      LOADTEST_STATISTICS_SECONDS: ${LOADTEST_STATISTICS_SECONDS:-60}
+      LOADTEST_REPLAY_LEVELS: ${LOADTEST_REPLAY_LEVELS:-60x1,60x5,60x10,1x10,3600x1}
+      LOADTEST_REPLAY_SECONDS: ${LOADTEST_REPLAY_SECONDS:-30}
+    volumes:
+      - ./backend:/code
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  loadtest-pgdata:

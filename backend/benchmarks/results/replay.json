@@ -1,0 +1,117 @@
+{
+  "recorded_at": "2026-12-04T01:18:46+00:00",
+  "seconds_per_level": 30,
+  "position": "2026-11-29T14:00:00+00:00",
+  "levels": [
+    {
+      "speed": 60.0,
+      "sessions": 1,
+      "seconds": 39.5,
+      "frames": 5,
+      "frames_per_session_per_second": 0.17,
+      "frame_interval": {
+        "count": 4,
+        "p50_ms": 6165.6,
+        "p95_ms": 6505.0,
+        "max_ms": 6505.0
+      },
+      "frame_bytes_p50": 6130251.0,
+      "frame_bytes_max": 6163867,
+      "reports_per_frame_mean": 15890,
+      "throughput_mb_per_second": 0.78,
+      "errors": []
+    },
+    {
+      "speed": 60.0,
+      "sessions": 5,
+      "seconds": 41.6,
+      "frames": 1,
+      "frames_per_session_per_second": 0.01,
+      "frame_interval": {
+        "count": 0,
+        "p50_ms": null,
+        "p95_ms": null,
+        "max_ms": null
+      },
+      "frame_bytes_p50": 6163867.0,
+      "frame_bytes_max": 6163867,
+      "reports_per_frame_mean": 15960,
+      "throughput_mb_per_second": 0.15,
+      "errors": [
+        "ConnectionClosedError: sent 1011 (internal error) keepalive ping timeout; no close frame received",
+        "ConnectionClosedError: sent 1011 (internal error) keepalive ping timeout; no close frame received",
+        "ConnectionClosedError: sent 1011 (internal error) keepalive ping timeout; no close frame received",
+        "ConnectionClosedError: sent 1011 (internal error) keepalive ping timeout; no close frame received",
+        "ConnectionClosedError: sent 1011 (internal error) keepalive ping timeout; no close frame received"
+      ]
+    },
+    {
+      "speed": 60.0,
+      "sessions": 10,
+      "seconds": 80.5,
+      "frames": 1,
+      "frames_per_session_per_second": 0.0,
+      "frame_interval": {
+        "count": 0,
+        "p50_ms": null,
+        "p95_ms": null,
+        "max_ms": null
+      },
+      "frame_bytes_p50": 6163867.0,
+      "frame_bytes_max": 6163867,
+      "reports_per_frame_mean": 15960,
+      "throughput_mb_per_second": 0.08,
+      "errors": [
+        "ConnectionClosedError: sent 1011 (internal error) keepalive ping timeout; no close frame received",
+        "ConnectionClosedError: sent 1011 (internal error) keepalive ping timeout; no close frame received",
+        "ConnectionClosedError: sent 1011 (internal error) keepalive ping timeout; no close frame received",
+        "ConnectionClosedError: sent 1011 (internal error) keepalive ping timeout; no close frame received",
+        "ConnectionClosedError: sent 1011 (internal error) keepalive ping timeout; no close frame received",
+        "ConnectionClosedError: sent 1011 (internal error) keepalive ping timeout; no close frame received",
+        "ConnectionClosedError: sent 1011 (internal error) keepalive ping timeout; no close frame received",
+        "ConnectionClosedError: sent 1011 (internal error) keepalive ping timeout; no close frame received",
+        "ConnectionClosedError: sent 1011 (internal error) keepalive ping timeout; no close frame received",
+        "ConnectionClosedError: sent 1011 (internal error) keepalive ping timeout; no close frame received"
+      ]
+    },
+    {
+      "speed": 1.0,
+      "sessions": 10,
+      "seconds": 135.7,
+      "frames": 217,
+      "frames_per_session_per_second": 0.72,
+      "frame_interval": {
+        "count": 207,
+        "p50_ms": 1080.6,
+        "p95_ms": 2638.3,
+        "max_ms": 5106.8
+      },
+      "frame_bytes_p50": 102481.0,
+      "frame_bytes_max": 135696,
+      "reports_per_frame_mean": 269,
+      "throughput_mb_per_second": 0.17,
+      "errors": []
+    },
+    {
+      "speed": 3600.0,
+      "sessions": 1,
+      "seconds": 45.1,
+      "frames": 0,
+      "frames_per_session_per_second": 0.0,
+      "frame_interval": {
+        "count": 0,
+        "p50_ms": null,
+        "p95_ms": null,
+        "max_ms": null
+      },
+      "frame_bytes_p50": null,
+      "frame_bytes_max": null,
+      "reports_per_frame_mean": null,
+      "throughput_mb_per_second": 0.0,
+      "errors": [
+        "ConnectionClosedError: sent 1011 (internal error) keepalive ping timeout; no close frame received"
+      ]
+    }
+  ],
+  "health_after": "unavailable: ReadTimeout: "
+}

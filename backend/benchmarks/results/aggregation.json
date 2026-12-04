@@ -1,0 +1,45 @@
+{
+  "recorded_at": "2026-12-04T04:50:29+00:00",
+  "runs": "quiet and typical from run 1 (peak failed: peak_first_attempt); peak and retention_delete from run 2; daily_aggregation from run 3 with a 150-minute statement cap, after the peak hour's spots were deleted",
+  "hourly_aggregation": {
+    "quiet": {
+      "hour": "2026-11-29T02:00:00+00:00",
+      "spots": 105834,
+      "seconds": 269.0,
+      "spots_per_second": 393
+    },
+    "typical": {
+      "hour": "2026-11-29T08:00:00+00:00",
+      "spots": 529186,
+      "seconds": 576.5,
+      "spots_per_second": 918
+    },
+    "peak": {
+      "hour": "2026-11-29T14:00:00+00:00",
+      "spots": 952467,
+      "seconds": 430.0,
+      "spots_per_second": 2215
+    },
+    "peak_first_attempt": {
+      "error": "OperationalError: server closed the connection unexpectedly (Postgres backend killed for memory, signal 9, during the station rollup insert)"
+    }
+  },
+  "estimates": {
+    "hourly_job_run_at_peak_minutes": 14.3,
+    "full_day_hourly_backfill_hours": 2.8,
+    "basis": "hourly time barely scales with volume (station rollup dominates): peak job = 2 x peak hour; backfill = 24 x mean of the three samples"
+  },
+  "daily_aggregation": {
+    "spots": 11747532,
+    "seconds": 5589.3,
+    "minutes": 93.2
+  },
+  "retention_delete": {
+    "hour": "2026-11-29T14:00:00+00:00",
+    "spots": 952467,
+    "batch_size": 10000,
+    "seconds": 111.5,
+    "spots_per_second": 8543,
+    "estimated_day_minutes": 24.8
+  }
+}
