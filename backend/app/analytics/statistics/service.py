@@ -5,7 +5,6 @@ from datetime import datetime, timedelta
 
 from sqlalchemy.orm import Session
 
-from app.analytics.statistics.cache import StatisticsCache
 from app.analytics.statistics.metrics import (
     BandActivityMetrics,
     CorrelationMetrics,
@@ -112,108 +111,12 @@ def get_baseline_window(
     return start_time, bucket_start, bucket_count
 
 
-def build_band_statistics_cache_key(
-    *,
-    bucket_start: datetime,
-    bucket_end: datetime,
-    resolution: BucketResolution,
-    band: str,
-    mode: str,
-) -> str:
-    return (
-        "statistics:band:"
-        f"{resolution}:"
-        f"{band}:"
-        f"{mode}:"
-        f"{bucket_start.isoformat()}:"
-        f"{bucket_end.isoformat()}"
-    )
-
-
-def serialize_band_statistics(
-    statistics: BandStatistics,
-) -> dict[str, object]:
-    return {
-        "activity": {
-            "observation_count": statistics.activity.observation_count,
-            "active_station_count": statistics.activity.active_station_count,
-            "baseline_observation_count": (statistics.activity.baseline_observation_count),
-            "opening_strength": statistics.activity.opening_strength,
-        },
-        "signal_quality": {
-            "snr_sample_count": statistics.signal_quality.snr_sample_count,
-            "snr_coverage": statistics.signal_quality.snr_coverage,
-            "average_snr_db": statistics.signal_quality.average_snr_db,
-            "minimum_snr_db": statistics.signal_quality.minimum_snr_db,
-            "maximum_snr_db": statistics.signal_quality.maximum_snr_db,
-        },
-    }
-
-
-def deserialize_band_statistics(
-    value: dict[str, object],
-) -> BandStatistics | None:
-    activity = value.get("activity")
-    signal_quality = value.get("signal_quality")
-
-    if not isinstance(activity, dict) or not isinstance(
-        signal_quality,
-        dict,
-    ):
-        return None
-
-    try:
-        return BandStatistics(
-            activity=BandActivityMetrics(
-                observation_count=int(activity["observation_count"]),
-                active_station_count=int(activity["active_station_count"]),
-                baseline_observation_count=(
-                    float(activity["baseline_observation_count"])
-                    if activity["baseline_observation_count"] is not None
-                    else None
-                ),
-                opening_strength=(
-                    float(activity["opening_strength"])
-                    if activity["opening_strength"] is not None
-                    else None
-                ),
-            ),
-            signal_quality=SignalQualityMetrics(
-                snr_sample_count=int(signal_quality["snr_sample_count"]),
-                snr_coverage=(
-                    float(signal_quality["snr_coverage"])
-                    if signal_quality["snr_coverage"] is not None
-                    else None
-                ),
-                average_snr_db=(
-                    float(signal_quality["average_snr_db"])
-                    if signal_quality["average_snr_db"] is not None
-                    else None
-                ),
-                minimum_snr_db=(
-                    int(signal_quality["minimum_snr_db"])
-                    if signal_quality["minimum_snr_db"] is not None
-                    else None
-                ),
-                maximum_snr_db=(
-                    int(signal_quality["maximum_snr_db"])
-                    if signal_quality["maximum_snr_db"] is not None
-                    else None
-                ),
-            ),
-        )
-    except (KeyError, TypeError, ValueError):
-        return None
-
-
 class StatisticsService:
     def __init__(
         self,
         session: Session,
-        cache: StatisticsCache | None = None,
     ) -> None:
         self._session = session
-        self._cache = cache
 
     def get_band_rollups(
         self,
@@ -438,23 +341,6 @@ class StatisticsService:
         mode: str,
     ) -> BandStatistics:
 
-        cache_key = build_band_statistics_cache_key(
-            bucket_start=bucket_start,
-            bucket_end=bucket_end,
-            resolution=resolution,
-            band=band,
-            mode=mode,
-        )
-
-        if self._cache is not None:
-            cached_value = self._cache.get(cache_key)
-
-            if cached_value is not None:
-                cached_statistics = deserialize_band_statistics(cached_value)
-
-                if cached_statistics is not None:
-                    return cached_statistics
-
         rollups = self.get_band_rollups(
             start_time=bucket_start,
             end_time=bucket_end,
@@ -475,12 +361,6 @@ class StatisticsService:
             baseline_counts=baseline_counts,
             expected_baseline_bucket_count=expected_bucket_count,
         )
-
-        if self._cache is not None:
-            self._cache.set(
-                cache_key,
-                serialize_band_statistics(statistics),
-            )
 
         return statistics
 

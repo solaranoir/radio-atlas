@@ -74,7 +74,7 @@ The example shows one of the three rows returned.
 | `average_snr_db`, `minimum_snr_db`, `maximum_snr_db` | SNR over the reports that have one. Null when there are none. |
 
 The endpoint reads the range and its baseline window in two queries and
-computes every bucket from them. It doesn't use the Redis cache (see #116).
+computes every bucket from them. Results are not cached.
 
 ## Station statistics
 

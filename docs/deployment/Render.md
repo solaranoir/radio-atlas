@@ -1,6 +1,8 @@
 # Deploy Radio Atlas on Render
 
-The root render.yaml defines a static frontend, Docker API, Postgres, and Key Value cache. API, database, and cache use paid plans in Oregon; review the total price shown by Render before creating resources.
+The root render.yaml defines a static frontend, Docker API, ingestion worker and Postgres. The API, worker and database use paid plans in Oregon; review the total price shown by Render before creating resources.
+
+The Blueprint no longer includes the `radio-atlas-cache` Key Value service: nothing used it (#116). Removing a service from the Blueprint does not delete it on Render, so delete an existing `radio-atlas-cache` in the dashboard to stop its charge.
 
 ## First deployment
 

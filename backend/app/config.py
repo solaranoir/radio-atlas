@@ -38,7 +38,6 @@ class Settings(BaseSettings):
     radio_atlas_env: str = "development"
     radio_atlas_log_level: str = "INFO"
     radio_atlas_database_url: str
-    radio_atlas_redis_url: str = "redis://localhost:6379/0"
     # Replay sessions idle this long are deleted by the worker (hourly).
     radio_atlas_replay_session_ttl_seconds: int = Field(default=86400, gt=0)
     noaa_base_url: str = "https://services.swpc.noaa.gov"
