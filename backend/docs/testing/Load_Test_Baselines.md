@@ -220,7 +220,7 @@ None of these needs more database spend.
    with the tick run off the event loop. See the "after" results above.
 4. **Detect closed replay sockets while paused** (#127). Done: a reader task
    ends the stream when the client disconnects.
-5. **Daily rollup** (#128). Build the daily rollup from the hourly rollups rather than re-reading every spot: sum the counts and combine the SNR aggregates. That reads about 24 × 24,000 station rows instead of 12.7M spots. Distinct counterparty counts can't be summed across hours, so either drop them from the daily table or accept an upper bound.
+5. **Daily rollup** (#128). Decided on 4 Dec 2026: keep the exact rollup from raw spots. Building it from hourly rollups would change what the daily distinct counts mean (`active_station_count` at day resolution, and daily anomaly signals). The worker logs `aggregation.daily` completion at WARNING when a run takes over 90 minutes; revisit then.
 
 ## Running the load tests
 

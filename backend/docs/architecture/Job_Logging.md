@@ -12,7 +12,7 @@ The worker logs JSON to stdout (`app/logging/logger.py`). Each job runs inside
 | `job` | `operation` | Schedule | What it does |
 | --- | --- | --- | --- |
 | `aggregation.hourly` | `aggregation` | Hourly | Rolls up the last two completed hours from raw spots |
-| `aggregation.daily` | `aggregation` | Daily | Rolls up the last two completed days, skipping days retention has rolled up |
+| `aggregation.daily` | `aggregation` | Daily | Rolls up the last two completed days, skipping days retention has rolled up. A run over 90 minutes completes at WARNING (`slow-run threshold`); see issue #128. |
 | `aggregation.station_tops_backfill` | `aggregation` | Hourly, after `aggregation.hourly`, only while buckets lack a station leaderboard | Builds up to 7 daily and 48 hourly leaderboards, newest first |
 | `anomalies.scoring.hour` | `anomalies` | Hourly, after aggregation, when `RADIO_ATLAS_ANOMALIES_ENABLED` | Scores the last three hours |
 | `anomalies.scoring.day` | `anomalies` | Daily, after aggregation, when enabled | Scores yesterday |
