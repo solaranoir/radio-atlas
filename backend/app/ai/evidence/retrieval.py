@@ -65,7 +65,7 @@ from app.infrastructure.database.models import (
 from app.repositories.anomalies import get_anomaly, list_anomalies, retained_since
 
 # Version of this retrieval code; stored in bundles for regression comparisons.
-BUILDER_VERSION = "retrieval-1"
+BUILDER_VERSION = "retrieval-2"
 # Longest window read from hourly rollups; longer windows use daily rollups.
 MAX_HOURLY_WINDOW = timedelta(hours=48)
 # Raw spot scans are slow on the production database (0.1 CPU), so the path
@@ -188,6 +188,12 @@ def _span(start: datetime, end: datetime) -> str:
     if start.time() == end.time() == datetime.min.time():
         return f"{start:%Y-%m-%d} to {last:%Y-%m-%d} UTC"
     return f"{start:%Y-%m-%d %H:%M} to {end:%Y-%m-%d %H:%M} UTC"
+
+
+def _count(number: int, noun: str) -> str:
+    """'1 report', '41,230 reports'."""
+
+    return f"{number:,} {noun}" if number == 1 else f"{number:,} {noun}s"
 
 
 def _amount(value: float) -> str:
@@ -401,8 +407,9 @@ class EvidenceRetriever:
                 Evidence(
                     kind="band_activity",
                     statement=(
-                        f"{band} {mode} had {count:,} reports from {senders:,} senders to "
-                        f"{receivers:,} receivers{unit_word}, {_db(quality.average_snr_db)}, "
+                        f"{band} {mode} had {_count(count, 'report')} from "
+                        f"{_count(senders, 'sender')} to {_count(receivers, 'receiver')}"
+                        f"{unit_word}, {_db(quality.average_snr_db)}, "
                         f"{_span(scope.start, scope.end)}."
                     ),
                     window_start=scope.start,
@@ -446,7 +453,8 @@ class EvidenceRetriever:
                 kind="statistic",
                 statement=(
                     f"{subject.band} {subject.mode} had {activity.observation_count:,} reports "
-                    f"{_span(scope.start, scope.end)}, {activity.opening_strength:.1f} times the "
+                    f"{_span(scope.start, scope.end)}, "
+                    f"{_amount(activity.opening_strength)} times the "
                     f"average of {_amount(activity.baseline_observation_count)} per "
                     f"{scope.resolution} over the previous {baseline_buckets} {scope.resolution}s."
                 ),
@@ -526,7 +534,7 @@ class EvidenceRetriever:
                     ]
                 )
                 verb = "was heard" if direction == "sender" else "heard"
-                other = "receivers" if direction == "sender" else "senders"
+                other = "receiver" if direction == "sender" else "sender"
                 partner_name = (
                     "unique_counterparty_count"
                     if single
@@ -536,8 +544,8 @@ class EvidenceRetriever:
                     Evidence(
                         kind="station_activity",
                         statement=(
-                            f"{callsign} {verb} {count:,} times across all bands, by up to "
-                            f"{partners:,} {other}, {_db(quality.average_snr_db)}, "
+                            f"{callsign} {verb} {_count(count, 'time')} across all bands, "
+                            f"by up to {_count(partners, other)}, {_db(quality.average_snr_db)}, "
                             f"{_span(scope.start, scope.end)}."
                         ),
                         window_start=scope.start,
@@ -633,7 +641,7 @@ class EvidenceRetriever:
                 Evidence(
                     kind="path_activity",
                     statement=(
-                        f"{receiver} heard {sender} {count:,} times"
+                        f"{receiver} heard {sender} {_count(count, 'time')}"
                         f"{' on ' + ', '.join(band_list) if band_list else ''} between "
                         f"{first:%H:%M} and {last:%H:%M} UTC, {_db(snr_avg_value)}"
                         f"{f' (best {snr_max} dB)' if snr_max is not None else ''}."
