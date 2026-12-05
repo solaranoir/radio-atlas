@@ -26,6 +26,10 @@ class Settings(BaseSettings):
     # Score and store anomalies after hourly/daily rollups (Story 5.3). Needs
     # stored baselines, so enable together with RADIO_ATLAS_BASELINES_ENABLED.
     radio_atlas_anomalies_enabled: bool = False
+    # Count hourly rollups in the worker as spots are stored, so recent hours
+    # need no raw-spot rollup (issue #110). Off: every hour is rolled up from
+    # raw spots, as before.
+    radio_atlas_live_rollups_enabled: bool = True
 
     @field_validator("radio_atlas_database_url", mode="before")
     @classmethod

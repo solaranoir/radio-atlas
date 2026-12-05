@@ -20,6 +20,14 @@ A new database contains no local history. Let ingestion accumulate observations 
 
 The updated Blueprint runs ingestion and aggregation in a dedicated single worker and disables them inside the API. Keep one worker instance until distributed scheduling coordination exists. The worker also deletes replay sessions idle for longer than `RADIO_ATLAS_REPLAY_SESSION_TTL_SECONDS` (default 24 hours) once an hour; a session that is playing stays current because each stream tick updates it. See Ingestion_4_6.md for cutover instructions. Rolling deploys can briefly overlap instances; monitor ingestion and idempotent rollups. Review storage growth as data accumulates.
 
+### Hourly rollups in the worker
+
+The worker counts each committed batch of spots into an in-memory accumulator for its UTC hour and writes that hour's band and station rollups and leaderboard 10 minutes after the hour ends (issue #110). Each written hour gets a row in `analytics_live_hours`, and the hourly refresh skips those hours instead of scanning their raw spots. Integration tests show the worker's rollups match the raw-spot rollup exactly, unique station counts included. Writes are logged as `aggregation.live_hourly`, and the hourly refresh logs `hours_skipped`.
+
+The raw-spot rollup remains the fallback. The worker writes an hour from memory only if it was running when the hour began. The hour a deploy or restart falls in is rolled up from raw spots by the next hourly refresh, at the old cost of a few minutes per busy hour. A write that fails is retried every minute until the worker restarts. Spots that arrive after an hour has been written are counted as late. Up to 0.1% of the hour's spots are left out of its rollups and recorded in `late_spot_count`. More than that removes the hour's `analytics_live_hours` row, so the raw-spot refresh rebuilds it, as long as the hour is still within the refresh's two-hour lookback. Late arrivals are logged as `Late spots for an hour already rolled up from memory`.
+
+The counts take memory on the 512 MB worker. One peak hour (952,467 spots, about 864,000 distinct sender–receiver pairs) took about 80 MB, and about 120 MB with three times as many callsigns. Building the rows to write adds 10–26 MB for a few tenths of a second. Counting costs about 3 µs per spot (`python -m benchmarks.live_rollup_memory`; results in `backend/benchmarks/results/live_rollups.json`). Memory grows with spots per hour, because nearly every spot is a distinct pair, so check worker memory before widening the MQTT topics. `RADIO_ATLAS_LIVE_ROLLUPS_ENABLED=false` turns this off and rolls up every hour from raw spots, as before. Daily rollups are still built from raw spots (issue #128).
+
 ### Database memory
 
 The database plan has 256 MB of memory, and load tests (Story 8.3, `backend/docs/testing/Load_Test_Baselines.md`) got PostgreSQL killed for memory, which resets every connection. Two settings limit that:
@@ -72,7 +80,7 @@ The production settings of five bands, 3 retention days and a 35 GB disk follow 
 - **Zero does not always mean no activity.** Minute-resolution timeline buckets older than the raw window count as zero. Downtime gaps also look like quiet periods.
 - **Outages leave permanent gaps.** The worker reads a live MQTT feed and does not backfill, so spots published while it is stopped are not recovered.
 - **The storage guard pauses rather than recovers.** Once the database reaches `RADIO_ATLAS_SPOT_STORAGE_LIMIT_GB`, spots are dropped until an operator frees space, so the pause leaves a gap in the data. Raising the ingestion rate or retention days can still trip it.
-- **Rollups are recomputed from raw spots.** Each hourly rollup scans its hour of raw spots, which is slow on the 0.1 CPU database. Computing rollups in the worker as spots arrive is planned as a follow-up.
+- **Some rollups still scan raw spots.** Hourly rollups come from the worker's memory, except for the hour around each deploy or restart and hours with too many late spots, which scan their raw spots and take minutes each on the 0.1 CPU database. Daily rollups always scan a full day of raw spots (see issue #128).
 - **Capacity figures are estimates.** The ingestion rates come from two short samples, and bytes per spot comes from synthetic data. The current topics run close to the disk budget of about 230 spots/s on average. Check real disk use for several days after changing topics or retention.
 - **Rollups grow indefinitely.** Hourly station rollups add one row per callsign, direction and hour and are never deleted. Their long-term size has not been measured, so include them in disk reviews.
 

@@ -2,6 +2,7 @@ import asyncio
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
+from functools import partial
 
 from sqlalchemy.orm import Session
 
@@ -9,6 +10,11 @@ from app.analytics.aggregation.jobs import (
     AggregationCounts,
     run_daily_incremental_refresh,
     run_hourly_incremental_refresh,
+)
+from app.analytics.aggregation.live import (
+    LiveRollups,
+    record_late_spots,
+    write_hour,
 )
 from app.analytics.aggregation.scheduler import (
     DAILY_AGGREGATION_INTERVAL_SECONDS,
@@ -79,8 +85,14 @@ def _run_refresh(
             session.rollback()
 
 
-def _hourly(session: Session, *, now: datetime) -> AggregationCounts:
-    return run_hourly_incremental_refresh(session, now=now)
+def _hourly(
+    session: Session, *, now: datetime, live_rollups: LiveRollups | None = None
+) -> AggregationCounts:
+    return run_hourly_incremental_refresh(
+        session,
+        now=now,
+        covered_live=live_rollups.covers if live_rollups is not None else None,
+    )
 
 
 def _daily(session: Session, *, now: datetime) -> AggregationCounts:
@@ -129,10 +141,80 @@ def run_station_top_backfill() -> None:
             session.rollback()
 
 
-async def run_hourly_job() -> None:
+# How often the worker checks for closed hours to write from memory.
+LIVE_FLUSH_INTERVAL_SECONDS = 60
+
+
+def flush_live_rollups(live_rollups: LiveRollups, *, now: datetime | None = None) -> None:
+    """Write closed hours counted in memory and record late spots (#110).
+
+    Each hour commits on its own. A failed write puts the hour back for the
+    next check; if the worker restarts first, the raw-spot fallback rolls it
+    up. Failures are logged, never raised.
+    """
+
+    current = now or datetime.now(UTC)
+    for hour in live_rollups.take_closed(now=current):
+        with create_session() as session:
+            try:
+                with job_run(
+                    logger,
+                    "aggregation.live_hourly",
+                    operation="aggregation",
+                    retry_in_seconds=LIVE_FLUSH_INTERVAL_SECONDS,
+                    bucket_start=hour.bucket_start.isoformat(),
+                ) as run:
+                    counts = write_hour(session, hour)
+                    session.commit()
+                    run.record(**counts.as_log_fields())
+            except Exception:
+                # job_run has logged the failure.
+                session.rollback()
+                live_rollups.restore(hour)
+                continue
+        live_rollups.mark_written(hour)
+
+    reports = live_rollups.late_reports()
+    if not reports:
+        return
+    with create_session() as session:
+        try:
+            for report in reports:
+                record_late_spots(session, report)
+                logger.warning(
+                    "Late spots for an hour already rolled up from memory",
+                    extra={
+                        "operation": "aggregation",
+                        "job": "aggregation.live_hourly",
+                        "bucket_start": report.bucket_start.isoformat(),
+                        "record_count": report.late_spot_count,
+                        "fall_back": report.fall_back,
+                    },
+                )
+            session.commit()
+        except Exception:
+            session.rollback()
+            logger.exception(
+                "Recording late spots failed",
+                extra={"operation": "aggregation", "job": "aggregation.live_hourly"},
+            )
+
+
+async def run_live_rollup_flushes(
+    live_rollups: LiveRollups, *, interval_seconds: float = LIVE_FLUSH_INTERVAL_SECONDS
+) -> None:
+    while True:
+        await asyncio.sleep(interval_seconds)
+        # Blocking SQL; keep it off the event loop that serves MQTT intake.
+        await asyncio.to_thread(flush_live_rollups, live_rollups)
+
+
+async def run_hourly_job(live_rollups: LiveRollups | None = None) -> None:
     # Aggregation is blocking SQL that can run for minutes on busy hours; keep
     # it off the event loop so MQTT intake is not starved meanwhile.
-    await asyncio.to_thread(_run_refresh, _hourly, job_name="hourly")
+    await asyncio.to_thread(
+        _run_refresh, partial(_hourly, live_rollups=live_rollups), job_name="hourly"
+    )
     await asyncio.to_thread(run_station_top_backfill)
     if get_settings().radio_atlas_anomalies_enabled:
         await asyncio.to_thread(run_anomaly_scoring, "hour")
@@ -150,8 +232,13 @@ async def run_daily_job() -> None:
         await asyncio.to_thread(run_baseline_refresh)
 
 
-async def run_aggregation_runtime() -> None:
-    await run_aggregation_schedules(
-        run_hourly_job,
-        run_daily_job,
-    )
+async def run_aggregation_runtime(live_rollups: LiveRollups | None = None) -> None:
+    async with asyncio.TaskGroup() as tasks:
+        if live_rollups is not None:
+            tasks.create_task(run_live_rollup_flushes(live_rollups))
+        tasks.create_task(
+            run_aggregation_schedules(
+                partial(run_hourly_job, live_rollups),
+                run_daily_job,
+            )
+        )

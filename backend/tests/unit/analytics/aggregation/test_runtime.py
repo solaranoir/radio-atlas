@@ -54,10 +54,11 @@ async def test_aggregation_runtime_starts_schedules() -> None:
     ) as run_schedules:
         await run_aggregation_runtime()
 
-    run_schedules.assert_awaited_once_with(
-        run_hourly_job,
-        run_daily_job,
-    )
+    assert run_schedules.await_args is not None
+    hourly, daily = run_schedules.await_args.args
+    assert hourly.func is run_hourly_job
+    assert hourly.args == (None,)
+    assert daily is run_daily_job
 
 
 @pytest.mark.asyncio

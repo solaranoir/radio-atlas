@@ -178,3 +178,45 @@ async def test_storage_guard_that_allows_writes_stores_batches() -> None:
         await run_psk_reporter_ingestion(session, provider, storage_guard=guard)
     persist.assert_called_once()
     session.commit.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_live_rollups_count_only_committed_batches() -> None:
+    session = MagicMock(spec=Session)
+    provider = MagicMock(spec=PSKReporterProvider)
+    provider.stream.return_value = stream(150)
+    live = MagicMock()
+    with (
+        patch("app.ingestion.psk_reporter.normalize_observation", side_effect=normalize),
+        patch("app.ingestion.psk_reporter.persist_spot_batch"),
+    ):
+        await run_psk_reporter_ingestion(session, provider, live_rollups=live)
+    assert [len(call.args[0]) for call in live.add.call_args_list] == [100, 50]
+
+
+@pytest.mark.asyncio
+async def test_live_rollups_skip_dropped_and_failed_batches() -> None:
+    provider = MagicMock(spec=PSKReporterProvider)
+    provider.stream.return_value = stream(100)
+    guard = MagicMock(spec=SpotStorageGuard)
+    guard.allows_writes.return_value = False
+    live = MagicMock()
+    with (
+        patch("app.ingestion.psk_reporter.normalize_observation", side_effect=normalize),
+        patch("app.ingestion.psk_reporter.persist_spot_batch"),
+    ):
+        await run_psk_reporter_ingestion(
+            MagicMock(spec=Session), provider, storage_guard=guard, live_rollups=live
+        )
+    live.add.assert_not_called()
+
+    failing = MagicMock(spec=Session)
+    failing.commit.side_effect = RuntimeError("database unavailable")
+    provider.stream.return_value = stream(100)
+    with (
+        patch("app.ingestion.psk_reporter.normalize_observation", side_effect=normalize),
+        patch("app.ingestion.psk_reporter.persist_spot_batch"),
+        pytest.raises(RuntimeError),
+    ):
+        await run_psk_reporter_ingestion(failing, provider, live_rollups=live)
+    live.add.assert_not_called()

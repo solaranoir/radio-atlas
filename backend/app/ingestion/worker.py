@@ -2,7 +2,9 @@
 
 import asyncio
 import signal
+from datetime import UTC, datetime
 
+from app.analytics.aggregation.live import LiveRollups
 from app.analytics.aggregation.runtime import run_aggregation_runtime
 from app.config import get_settings
 from app.ingestion.retention import run_retention_runtime
@@ -19,9 +21,16 @@ async def run_worker() -> None:
     try:
         async with asyncio.TaskGroup() as tasks:
             settings = get_settings()
+            # Created before ingestion starts: hours beginning after this are
+            # counted in full and need no raw-spot rollup (#110).
+            live_rollups = (
+                LiveRollups(started_at=datetime.now(UTC))
+                if settings.radio_atlas_live_rollups_enabled
+                else None
+            )
             workers = [
-                tasks.create_task(run_ingestion_runtime()),
-                tasks.create_task(run_aggregation_runtime()),
+                tasks.create_task(run_ingestion_runtime(live_rollups)),
+                tasks.create_task(run_aggregation_runtime(live_rollups)),
                 tasks.create_task(
                     run_replay_cleanup_runtime(settings.radio_atlas_replay_session_ttl_seconds)
                 ),

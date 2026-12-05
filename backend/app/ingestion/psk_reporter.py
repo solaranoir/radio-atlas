@@ -5,6 +5,7 @@ from time import perf_counter
 
 from sqlalchemy.orm import Session
 
+from app.analytics.aggregation.live import LiveRollups
 from app.domain import SpotObservation
 from app.health import psk_reporter_health
 from app.ingestion.persistence import persist_spot_batch
@@ -27,6 +28,7 @@ async def run_psk_reporter_ingestion(
     batch_size: int = 100,
     flush_seconds: float = 1.0,
     storage_guard: SpotStorageGuard | None = None,
+    live_rollups: LiveRollups | None = None,
 ) -> None:
     if batch_size < 1 or flush_seconds <= 0:
         raise ValueError("Batch size and flush interval must be positive")
@@ -47,6 +49,9 @@ async def run_psk_reporter_ingestion(
         except Exception:
             session.rollback()
             raise
+        # Count only committed spots, so rollups match the raw table (#110).
+        if live_rollups is not None:
+            live_rollups.add(items)
         return True
 
     async def flush() -> None:
