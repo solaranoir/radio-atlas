@@ -128,7 +128,11 @@ class ObservationsSource(_Frozen):
 
 
 class RollupSource(_Frozen):
-    """Read from one hourly or daily rollup bucket (exact aggregates of spots)."""
+    """Read from hourly or daily rollup buckets (exact aggregates of spots).
+
+    ``bucket_start`` is the first bucket and ``bucket_end`` the end of the
+    last (exclusive): one bucket or several summed together.
+    """
 
     type: Literal["rollup"] = "rollup"
     table: Literal[
@@ -138,8 +142,15 @@ class RollupSource(_Frozen):
         "analytics_station_daily",
     ]
     bucket_start: datetime
+    bucket_end: datetime
 
-    _utc_bucket = field_validator("bucket_start")(_utc)
+    _utc_buckets = field_validator("bucket_start", "bucket_end")(_utc)
+
+    @model_validator(mode="after")
+    def _check(self) -> RollupSource:
+        if self.bucket_start >= self.bucket_end:
+            raise ValueError("bucket_start must be before bucket_end")
+        return self
 
 
 class StatisticSource(_Frozen):
