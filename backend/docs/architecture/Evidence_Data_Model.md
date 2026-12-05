@@ -1,0 +1,225 @@
+# Evidence Data Model
+
+Phase 4 Story 1.1 defines the evidence the AI layer may cite. ADR-004 requires
+every AI-generated statement to trace back to identified evidence, and every
+piece of evidence to trace back to source observations. This document is the
+contract for `app/ai/evidence/models.py`. Story 1.2 retrieves evidence, Story
+1.3 scores and ranks it, and Epic 4 generates QSO Stories that cite it.
+
+## Decision record
+
+Evidence is a small, typed, self-contained fact written by our own code:
+a plain-language statement, the numbers behind it, the record it was read
+from, and the exact raw-observation filter behind that record. Bundles are
+built when a story is requested and stored with the story (Story 4.2); this
+story adds no database table.
+
+Existing artifacts informing this decision:
+
+- [Anomaly API](../api/Anomaly_API.md): the `source_observations` link (kind,
+  half-open window, filters, `retained`), reused here unchanged in meaning.
+- `app/analytics/anomalies/sources.py`: the filters each rollup is built from.
+- [Analytics aggregation schema](Analytics_Aggregation_Schema.md): rollups are
+  exact aggregates of spots and are kept after raw spots expire.
+- [ADR-011](../../../docs/adr/adr-011.md): every item reaches the model, so
+  bundle size bounds prompt cost.
+
+Alternatives considered:
+
+- **Copy the source spots into each bundle.** Exact, but a busy hour has up to
+  a million spots. Linking by filter costs nothing, and the anomaly API already
+  works this way.
+- **Free-form JSON per evidence type.** Flexible, but citations, grounding
+  checks and the UI would each need to know every shape. One typed model with
+  `metrics` keeps them generic.
+- **Hand the model rollup rows directly.** Leaves units, expectations and
+  confidence implicit, and the model would have to word facts itself, which is
+  where unsupported claims start.
+
+## Evidence
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `id` | `ev_` + 16 hex digits | Stable citation id; derived, see below |
+| `kind` | `band_activity`, `station_activity`, `path_activity`, `solar_condition`, `statistic`, `anomaly` | What the fact describes |
+| `statement` | string, 1–500 characters | The fact in plain language, written by code from `metrics` |
+| `window_start`, `window_end` | UTC timestamps | Half-open interval the fact covers |
+| `metrics` | at least one `EvidenceMetric` | The numbers behind the statement |
+| `source` | one of the sources below | The record the fact was read from |
+| `observations` | `ObservationLink` | The raw observations behind it |
+| `confidence` | `EvidenceConfidence` | How complete and reliable the data is |
+
+`tier` (not stored) places an item in ADR-004's hierarchy: `observed` for raw
+observations and rollups, which are exact aggregates of measurements, and
+`modeled` for statistics and anomalies, which involve baselines, scores or
+correlations. The UI uses it to label evidence.
+
+### Metrics
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `name` | snake_case string, unique within the item | For example `observation_count`, `kp_max` |
+| `value` | number, string, boolean or null | The measured or modeled value |
+| `unit` | string or null | For example `dB`, `MHz` |
+| `expected` | number or null | The baseline expectation, when the fact is a comparison |
+
+### Sources
+
+| `type` | Extra fields | Read from |
+| --- | --- | --- |
+| `observations` | none | Raw `spots` or `solar_conditions` rows |
+| `rollup` | `table`, `bucket_start` | One `analytics_band_*` or `analytics_station_*` bucket |
+| `statistic` | `statistic` (`bands`, `stations`, `solar_correlation`), `params` | The statistics engine |
+| `anomaly` | `anomaly_id`, `detector_version` | A stored anomaly event |
+
+### Tracing to source observations
+
+Every item has an `observations` link, whatever its source. The link has the
+same meaning as the anomaly API's `source_observations`:
+
+| Field | Meaning |
+| --- | --- |
+| `kind` | `spots` or `solar_conditions` |
+| `start_time`, `end_time` | Half-open window; must cover the evidence window |
+| `filters` | Spots: any of `band`, `mode`, `sender`, `receiver`, or `callsign` with `direction`. Solar: `observation_type` only |
+| `retained` | False once the rows have aged out of raw storage |
+
+| Source | Link filter |
+| --- | --- |
+| Band rollup | `band` and `mode`, as `analytics_band_*` |
+| Station rollup | `callsign` and `direction`, as `analytics_station_*` |
+| Path between two stations | `sender` and `receiver` |
+| Anomaly | The event's `source_observations` filter |
+| Solar reading | `observation_type` |
+
+Raw spots are kept for 3 days in production, while rollups and anomalies are
+kept indefinitely. When `retained` is false the link resolves to an empty or
+partial list, and the item's statement and metrics are the record. This is
+the anomaly API's rule, so the two never disagree.
+
+### Ids
+
+`id` is `ev_` followed by the first 16 hex digits of a SHA-256 over the item's
+identity: `kind`, window, `source` and the link without `retained`. Values are
+left out, so the same fact keeps its id when late data changes a count, and a
+story's citations stay valid across rebuilds. Leave `id` empty to derive it. A
+supplied id must match, which catches edited or corrupted stored evidence.
+
+## Confidence
+
+| Field | Meaning |
+| --- | --- |
+| `level` | `high`, `medium` or `low`: the indicator ADR-004 requires in every AI panel |
+| `sample_count` | Observations the fact rests on |
+| `coverage` | Share of the window with data, 0–1 (ingestion gaps lower it) |
+| `baseline_quality` | For comparisons against an anomaly baseline: `sufficient`, `sparse` or `degenerate` |
+| `reasons` | Short explanations for any downgrade |
+
+Story 1.3 sets `level` from these fields. As guidance: `high` means a complete
+window with enough observations and, for comparisons, a sufficient baseline;
+`medium` means partial coverage or a sparse baseline; `low` means few
+observations, a degenerate baseline or large gaps. A story must not state a
+low-confidence fact without saying it is uncertain (Story 4.3).
+
+## Bundles
+
+| Field | Meaning |
+| --- | --- |
+| `schema_version` | Version of this contract, currently `1` |
+| `subject` | What the bundle explains: an `anomaly` (needs `anomaly_id`), a `window`, or a `path` (needs `sender` and `receiver`), with a time range and optional `band`, `mode`, `callsign` |
+| `items` | Evidence in ranked order, most relevant first; at most 40 |
+| `gaps` | Evidence looked for and not found, with a reason, so a story can say what is unknown |
+| `builder_version` | Version of the code that built the bundle |
+| `built_at` | When it was built |
+
+Ids must be unique within a bundle. `get(id)` resolves a citation and raises
+`KeyError` for an id the bundle does not contain, which is the first grounding
+check (Story 4.3).
+
+The 40-item cap bounds prompt size. The example items are 485 and 701
+characters as compact JSON, roughly 120–250 tokens each depending on how
+JSON tokenizes, so a full bundle is about 5,000–10,000 input tokens. ADR-011's
+estimate assumes 6,000; at 10,000 a Haiku 5.5 story still costs about
+$0.002. Prompt templates (Epic 3) can render items more compactly than JSON.
+
+### Fingerprint
+
+`fingerprint()` is a SHA-256 over the schema and builder versions, the
+subject, each item's id, statement, metrics and confidence in order, and the
+gaps. It leaves out `built_at` and `retained`. It changes only when the facts
+or their ranking change, so it is the cache key for generated stories: a
+story generated from a bundle with the same fingerprint is still correct.
+
+## Example
+
+```json
+{
+  "schema_version": "1",
+  "subject": {
+    "type": "anomaly",
+    "start_time": "2026-11-20T14:00:00Z",
+    "end_time": "2026-11-20T15:00:00Z",
+    "anomaly_id": "6f1c0a52-8d3e-5b7a-9c41-2e8f0d6b3a17",
+    "band": "20m",
+    "mode": "FT8"
+  },
+  "items": [
+    {
+      "id": "ev_3f6dcbb45e2c190f",
+      "kind": "band_activity",
+      "statement": "20m FT8 had 41,230 reports from 1,812 senders, 14:00-15:00 UTC.",
+      "window_start": "2026-11-20T14:00:00Z",
+      "window_end": "2026-11-20T15:00:00Z",
+      "metrics": [
+        {"name": "observation_count", "value": 41230, "expected": 28900.0},
+        {"name": "unique_sender_count", "value": 1812},
+        {"name": "snr_avg_db", "value": -11.4, "unit": "dB"}
+      ],
+      "source": {
+        "type": "rollup",
+        "table": "analytics_band_hourly",
+        "bucket_start": "2026-11-20T14:00:00Z"
+      },
+      "observations": {
+        "kind": "spots",
+        "start_time": "2026-11-20T14:00:00Z",
+        "end_time": "2026-11-20T15:00:00Z",
+        "filters": {"band": "20m", "mode": "FT8"},
+        "retained": true
+      },
+      "confidence": {"level": "high", "sample_count": 41230, "coverage": 1.0, "reasons": []}
+    },
+    {
+      "id": "ev_ef5988c34a0e1719",
+      "kind": "solar_condition",
+      "statement": "Kp reached 7 (G3 storm) at 14:40 UTC.",
+      "window_start": "2026-11-20T14:00:00Z",
+      "window_end": "2026-11-20T15:00:00Z",
+      "metrics": [{"name": "kp_max", "value": 7.0}],
+      "source": {"type": "observations"},
+      "observations": {
+        "kind": "solar_conditions",
+        "start_time": "2026-11-20T14:00:00Z",
+        "end_time": "2026-11-20T15:00:00Z",
+        "filters": {"observation_type": "kp_index"},
+        "retained": true
+      },
+      "confidence": {"level": "high", "sample_count": 2, "reasons": []}
+    }
+  ],
+  "gaps": [
+    {"kind": "station_activity", "reason": "No station rollups for this hour."}
+  ],
+  "builder_version": "evidence-builder-1",
+  "built_at": "2026-11-20T15:05:00Z"
+}
+```
+
+Null fields are omitted here; serialized bundles include them.
+
+## Tests
+
+`tests/unit/ai/evidence/test_evidence_models.py` covers id derivation and
+stability, rejection of mismatched ids, UTC normalization, observation-link
+rules, subject rules, citation lookup, the item cap and duplicate ids,
+fingerprint stability, and JSON round trips.
