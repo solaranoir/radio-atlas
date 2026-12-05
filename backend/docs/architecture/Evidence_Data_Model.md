@@ -196,10 +196,10 @@ gives the same bundle and fingerprint.
 
 | Factor | Values |
 | --- | --- |
-| Kind weight, by subject type | Anomaly subject: anomaly 1.0, statistic 0.9, band 0.85, others 0.7. Window: anomaly and band 0.9, statistic, station and path 0.8, solar 0.7. Path: path 1.0, station 0.85, anomaly 0.8, band and statistic 0.7, solar 0.6 |
-| Scope | 1 for the subject's exact band, mode and stations; × 0.75 for each one the item is broader than; 0.3 for a different band, mode or station; 0.8 for solar readings |
+| Kind weight, by subject type | Anomaly subject: anomaly 1.0, statistic 0.9, band 0.85, others 0.7. Window: anomaly 1.0, band 0.9, statistic, station and path 0.8, solar 0.7. Path: path 1.0, station 0.85, anomaly 0.8, band and statistic 0.7, solar 0.6 |
+| Scope | 1 for the subject's exact band, mode and stations; × 0.75 for each one the item is broader than; 0.3 for a different band, mode or station; 1 for solar readings, which affect every path |
 | Time | Share of the shorter of the item's and subject's windows that overlaps the other, at least 0.1 |
-| Notability | 0.6 + 0.4 × salience: the anomaly score; distance from the expected value (a fourfold change is fully notable); report volume on a log scale (100,000 is fully notable); or Kp / 9. 0.5 when none applies |
+| Notability | 0.6 + 0.4 × salience: the anomaly score; distance from the expected value (a fourfold change is fully notable); report volume on a log scale, at most 0.5 (reached at 100,000), because being busy is ordinary; or Kp / 9. 0.5 when none applies |
 
 **Reliability** (0–1) is the source weight (raw observations and rollups 1.0,
 statistics 0.9, anomalies 0.85) times the confidence weight (high 1.0,
@@ -217,7 +217,7 @@ most half the places while other kinds wait. Held-back items fill any places
 left over, in rank order, so a bundle is only short of 40 when retrieval
 found fewer items.
 
-Bundles record `builder_version` as `retrieval-1+ranking-1`. Changing either
+Bundles record `builder_version` as `retrieval-2+ranking-2`. Changing either
 part changes every fingerprint, so stories are regenerated rather than served
 against evidence they were not written from.
 
@@ -301,4 +301,21 @@ a path, gaps for missing, aged-out or oversized requests, and that every
 spot-based item's link resolves to exactly the observations it counts. It
 also builds and checks a ranked bundle. `tests/unit/ai/evidence/test_ranking.py`
 covers each scoring factor, pinning, determinism, de-duplication, the kind
-share in selection, and bundle building.
+share in selection, and bundle building. `tests/unit/ai/evidence/test_retrieval_helpers.py`
+covers time scoping, confidence levels, wording, and which anomalies count as
+related.
+
+`tests/integration/analytics/test_evidence_scenarios.py` seeds scenarios
+modelled on real event types and checks the bundle a story would get:
+
+| Scenario | Checks |
+| --- | --- |
+| G4 storm blackout on 20m | The drop is first; the storm is in the top three; the statistic reads "0.075 times the average"; 40m stays out of scope |
+| Busy hour, 50 band and mode pairs, a 10m opening | 40 items; the opening is in the top five; both solar readings are kept; the 13 dropped items are the quietest bands |
+| Week-old path, raw spots aged out | Rollups, anomalies and Kp are still retrieved with `retained` false; the path is a gap; the two stations outrank the band |
+| Sparse data | Low coverage and few reports give low confidence with reasons; a flat baseline makes its anomaly low; missing solar readings are gaps |
+| Three days without daily rollups | No items, only gaps, and no errors |
+
+The storm and busy-hour scenarios set three of the ranking weights: solar
+readings are not marked down for scope, report volume gives at most half the
+notability of a real deviation, and anomalies lead window subjects.

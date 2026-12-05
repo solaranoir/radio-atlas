@@ -11,7 +11,7 @@ Each item gets two scores in [0, 1]:
   weight for its kind (which depends on the subject type), how well its scope
   matches the subject's band, mode and callsigns, how much of the subject's
   time it covers, and how notable it is (anomaly score, distance from the
-  expected value, activity volume or Kp).
+  expected value, activity volume, capped at half, or Kp).
 - **reliability**: how far it can be trusted. The product of a weight for its
   source (exact aggregates above modeled results, ADR-004) and its
   confidence level.
@@ -41,7 +41,7 @@ from app.ai.evidence.models import (
 )
 from app.ai.evidence.retrieval import BUILDER_VERSION, Retrieval
 
-RANKING_VERSION = "ranking-1"
+RANKING_VERSION = "ranking-2"
 
 # How much each kind of fact matters for each kind of subject.
 KIND_WEIGHTS: dict[str, dict[EvidenceKind, float]] = {
@@ -54,7 +54,8 @@ KIND_WEIGHTS: dict[str, dict[EvidenceKind, float]] = {
         "solar_condition": 0.7,
     },
     "window": {
-        "anomaly": 0.9,
+        # In a window, an anomaly is the headline.
+        "anomaly": 1.0,
         "band_activity": 0.9,
         "statistic": 0.8,
         "station_activity": 0.8,
@@ -78,12 +79,15 @@ CONFIDENCE_WEIGHTS = {"high": 1.0, "medium": 0.7, "low": 0.4}
 # than multiplies relevance by this; a different band or station by MISMATCH.
 BROADER = 0.75
 MISMATCH = 0.3
-# Solar readings affect every path, so they never count as out of scope.
-SOLAR_SCOPE = 0.8
+# Solar conditions affect every path at once, so they are never broader than
+# the subject; their notability (Kp, storm score) decides how they rank.
+SOLAR_SCOPE = 1.0
 # Minimum share of the subject's time an item counts as covering.
 MIN_TEMPORAL = 0.1
 # Notability adds up to this share of relevance on top of the base.
 SALIENCE_SHARE = 0.4
+# Most notability report volume alone can give.
+VOLUME_SALIENCE = 0.5
 # One kind may fill at most this share of the bundle while others wait.
 MAX_KIND_SHARE = 0.5
 
@@ -159,8 +163,9 @@ def salience(item: Evidence) -> float:
             ratio = (abs(value) + 1) / (abs(metric.expected) + 1)
             signals.append(min(abs(math.log(ratio)) / math.log(4), 1.0))
         elif metric.name == "observation_count":
-            # 100,000 reports or more counts as fully notable.
-            signals.append(min(math.log10(value + 1) / 5, 1.0))
+            # Being busy is ordinary: volume alone makes a fact at most half as
+            # notable as a real deviation (reached at 100,000 reports).
+            signals.append(VOLUME_SALIENCE * min(math.log10(value + 1) / 5, 1.0))
         elif metric.name in ("kp_max", "kp_latest"):
             signals.append(min(value / 9, 1.0))
     return max(signals) if signals else 0.5

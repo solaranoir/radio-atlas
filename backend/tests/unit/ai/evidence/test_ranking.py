@@ -136,8 +136,9 @@ def test_temporal_overlap_uses_the_shorter_window() -> None:
 @pytest.mark.parametrize(
     ("metrics", "expected"),
     [
-        ([{"name": "observation_count", "value": 99_999}], 1.0),
-        ([{"name": "observation_count", "value": 9}], 0.2),
+        # Volume alone is at most half as notable as a deviation.
+        ([{"name": "observation_count", "value": 99_999}], 0.5),
+        ([{"name": "observation_count", "value": 9}], 0.1),
         # Four times the expected count is fully notable; matching it is not notable.
         ([{"name": "observation_count", "value": 399, "expected": 99.0}], 1.0),
         ([{"name": "opening_strength", "value": 100, "expected": 100.0}], 0.0),
@@ -172,7 +173,7 @@ def test_relevance_prefers_in_scope_notable_facts() -> None:
 
 def test_the_subjects_anomaly_comes_first() -> None:
     own = anomaly(ANOMALY_ID, 0.2, level="low")
-    other = anomaly(uuid.uuid4(), 0.5)
+    other = anomaly(uuid.uuid4(), 0.3)
     band = evidence(metrics=[{"name": "observation_count", "value": 99_999}])
 
     ranked = score([band, other, own], SUBJECT)
