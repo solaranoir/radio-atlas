@@ -122,6 +122,8 @@ ADR-003-provider-abstraction.md
 | ADR-007 | Propagation Anomaly Detection Strategy | Accepted |
 | ADR-008 | Domain-Driven State Management | Accepted |
 | ADR-009 | Visualization and Animation Semantics | Accepted |
+| ADR-010 | Standardize Globe Overlays on Three.js | Accepted |
+| ADR-011 | AI Model and Daily Cost Budget for Phase 4 | Accepted |
 
 ---
 
@@ -308,16 +310,16 @@ Potential future ADRs include:
 
 | ADR | Topic |
 | --- | --- |
-| ADR-010 | WebSocket vs Polling Architecture |
-| ADR-011 | IndexedDB Storage Strategy |
-| ADR-012 | Authentication and User Identity |
-| ADR-013 | Geospatial Query Optimization |
-| ADR-014 | Real-Time Streaming Architecture |
-| ADR-015 | PWA and Offline Support |
-| ADR-016 | SDR Integration |
-| ADR-017 | Satellite Tracking Architecture |
-| ADR-018 | Voice Assistant Integration |
-| ADR-019 | Machine Learning Propagation Models |
+| ADR-012 | WebSocket vs Polling Architecture |
+| ADR-013 | IndexedDB Storage Strategy |
+| ADR-014 | Authentication and User Identity |
+| ADR-015 | Geospatial Query Optimization |
+| ADR-016 | Real-Time Streaming Architecture |
+| ADR-017 | PWA and Offline Support |
+| ADR-018 | SDR Integration |
+| ADR-019 | Satellite Tracking Architecture |
+| ADR-020 | Voice Assistant Integration |
+| ADR-021 | Machine Learning Propagation Models |
 
 ---
 
