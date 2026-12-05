@@ -190,6 +190,12 @@ def _span(start: datetime, end: datetime) -> str:
     return f"{start:%Y-%m-%d %H:%M} to {end:%Y-%m-%d %H:%M} UTC"
 
 
+def _amount(value: float) -> str:
+    """Whole numbers with separators; small averages keep two significant digits."""
+
+    return f"{value:,.0f}" if abs(value) >= 10 else f"{value:.2g}"
+
+
 def _db(value: float | None) -> str:
     return "no SNR reports" if value is None else f"average SNR {value:.1f} dB"
 
@@ -441,7 +447,7 @@ class EvidenceRetriever:
                 statement=(
                     f"{subject.band} {subject.mode} had {activity.observation_count:,} reports "
                     f"{_span(scope.start, scope.end)}, {activity.opening_strength:.1f} times the "
-                    f"average of {activity.baseline_observation_count:,.0f} per "
+                    f"average of {_amount(activity.baseline_observation_count)} per "
                     f"{scope.resolution} over the previous {baseline_buckets} {scope.resolution}s."
                 ),
                 window_start=baseline_start,

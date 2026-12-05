@@ -115,7 +115,7 @@ supplied id must match, which catches edited or corrupted stored evidence.
 | `baseline_quality` | For comparisons against an anomaly baseline: `sufficient`, `sparse` or `degenerate` |
 | `reasons` | Short explanations for any downgrade |
 
-Story 1.3 sets `level` from these fields. As guidance: `high` means a complete
+Retrieval sets `level` from these fields (see Retrieval below). In general: `high` means a complete
 window with enough observations and, for comparisons, a sufficient baseline;
 `medium` means partial coverage or a sparse baseline; `low` means few
 observations, a degenerate baseline or large gaps. A story must not state a
@@ -153,8 +153,8 @@ story generated from a bundle with the same fingerprint is still correct.
 ## Retrieval
 
 Story 1.2 (`app/ai/evidence/retrieval.py`). `EvidenceRetriever(session).retrieve(subject)`
-returns every relevant item it finds, unranked, plus gaps. Story 1.3 ranks and
-selects items into a bundle. Retrieval only reads, and calls no model.
+returns every relevant item it finds, unranked, plus gaps. Ranking (below)
+orders and selects them into a bundle. Retrieval only reads, and calls no model.
 
 Windows of up to 48 hours read hourly rollups; longer windows read daily
 rollups. Rollup windows are widened to whole buckets, and each item's window
@@ -178,16 +178,48 @@ Unique sender, receiver and counterparty counts cannot be summed across
 buckets. Over several buckets they are reported as the busiest bucket's value,
 with metric names such as `peak_hourly_unique_sender_count`.
 
-Retrieval sets a first confidence level from data sufficiency, which Story 1.3
-may refine:
+Retrieval sets the confidence level from data sufficiency:
 
 | Lowered to | When |
 | --- | --- |
 | `low` | Fewer than 20 observations (2 for a path), under 50% coverage, or a degenerate baseline |
 | `medium` | Fewer than 200 observations (3 for a path), under 90% coverage, or a sparse baseline |
 
-`BUILDER_VERSION` (currently `retrieval-1`) goes into each bundle's
-`builder_version`.
+## Ranking
+
+Story 1.3 (`app/ai/evidence/ranking.py`).
+`build_bundle(retrieval, built_at=...)` scores every item, drops duplicates,
+and keeps the best 40 in rank order. It is deterministic: the same retrieval
+gives the same bundle and fingerprint.
+
+**Relevance** (0–1) is the product of:
+
+| Factor | Values |
+| --- | --- |
+| Kind weight, by subject type | Anomaly subject: anomaly 1.0, statistic 0.9, band 0.85, others 0.7. Window: anomaly and band 0.9, statistic, station and path 0.8, solar 0.7. Path: path 1.0, station 0.85, anomaly 0.8, band and statistic 0.7, solar 0.6 |
+| Scope | 1 for the subject's exact band, mode and stations; × 0.75 for each one the item is broader than; 0.3 for a different band, mode or station; 0.8 for solar readings |
+| Time | Share of the shorter of the item's and subject's windows that overlaps the other, at least 0.1 |
+| Notability | 0.6 + 0.4 × salience: the anomaly score; distance from the expected value (a fourfold change is fully notable); report volume on a log scale (100,000 is fully notable); or Kp / 9. 0.5 when none applies |
+
+**Reliability** (0–1) is the source weight (raw observations and rollups 1.0,
+statistics 0.9, anomalies 0.85) times the confidence weight (high 1.0,
+medium 0.7, low 0.4).
+
+Items are ordered by relevance × reliability, ties by id. The subject's own
+anomaly is always first.
+
+**De-duplication** keeps the higher-ranked of two items with the same id, or
+two items on the same observations (kind, window and filters) where one
+states only metric values the other already states.
+
+**Selection** takes items in rank order up to 40, but any one kind fills at
+most half the places while other kinds wait. Held-back items fill any places
+left over, in rank order, so a bundle is only short of 40 when retrieval
+found fewer items.
+
+Bundles record `builder_version` as `retrieval-1+ranking-1`. Changing either
+part changes every fingerprint, so stories are regenerated rather than served
+against evidence they were not written from.
 
 ## Example
 
@@ -266,4 +298,7 @@ fingerprint stability, and JSON round trips.
 `tests/integration/analytics/test_evidence_retrieval.py` covers retrieval
 against a database: scoping by anomaly, band and callsign, both directions of
 a path, gaps for missing, aged-out or oversized requests, and that every
-spot-based item's link resolves to exactly the observations it counts.
+spot-based item's link resolves to exactly the observations it counts. It
+also builds and checks a ranked bundle. `tests/unit/ai/evidence/test_ranking.py`
+covers each scoring factor, pinning, determinism, de-duplication, the kind
+share in selection, and bundle building.

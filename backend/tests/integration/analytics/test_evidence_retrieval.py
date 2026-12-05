@@ -6,7 +6,8 @@ import pytest
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from app.ai.evidence.models import Evidence, EvidenceBundle, EvidenceSubject
+from app.ai.evidence.models import AnomalySource, Evidence, EvidenceBundle, EvidenceSubject
+from app.ai.evidence.ranking import build_bundle, rank
 from app.ai.evidence.retrieval import (
     BUILDER_VERSION,
     EvidenceRetriever,
@@ -312,3 +313,34 @@ def test_unknown_anomaly_is_an_error(db_session: Session, seeded: dict[str, Anom
 
     with pytest.raises(SubjectNotFoundError):
         EvidenceRetriever(db_session).retrieve(subject)
+
+
+def test_bundle_ranks_retrieved_evidence(
+    db_session: Session, seeded: dict[str, AnomalyEvent]
+) -> None:
+    subject = EvidenceSubject(
+        type="anomaly",
+        anomaly_id=seeded["opening"].id,
+        start_time=OPENING,
+        end_time=OPENING + HOUR,
+        band="20m",
+        mode="FT8",
+    )
+    retrieval = EvidenceRetriever(db_session).retrieve(subject)
+
+    ranked = rank(retrieval)
+    bundle = build_bundle(retrieval, built_at=OPENING + 2 * HOUR)
+
+    # The subject's anomaly is pinned first; the rest follow by score.
+    assert bundle.items[0].source == AnomalySource(
+        anomaly_id=seeded["opening"].id, detector_version=DEFAULT_SCORING_CONFIG.version
+    )
+    scores = [entry.score for entry in ranked[1:]]
+    assert scores == sorted(scores, reverse=True)
+    assert list(bundle.items) == [entry.item for entry in ranked]
+    assert len(bundle.items) == len(retrieval.items)
+    # Five reports is too few to rely on, so the hour's band activity ranks last.
+    assert bundle.items[-1].kind == "band_activity"
+    assert bundle.items[-1].confidence.level == "low"
+    statistic = next(item for item in bundle.items if item.kind == "statistic")
+    assert "average of 0.042 per hour" in statistic.statement
