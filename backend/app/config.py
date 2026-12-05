@@ -1,5 +1,6 @@
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -30,6 +31,9 @@ class Settings(BaseSettings):
     # need no raw-spot rollup (issue #110). Off: every hour is rolled up from
     # raw spots, as before.
     radio_atlas_live_rollups_enabled: bool = True
+    # Model provider for AI features (Phase 4). "mock" costs nothing and is
+    # the default everywhere; real providers are opt-in (ADR-011).
+    radio_atlas_ai_provider: Literal["mock"] = "mock"
 
     @field_validator("radio_atlas_database_url", mode="before")
     @classmethod
