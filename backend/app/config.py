@@ -1,3 +1,4 @@
+from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -40,6 +41,10 @@ class Settings(BaseSettings):
     radio_atlas_ai_model: str = "claude-haiku-5-5"
     radio_atlas_ai_effort: Literal["low", "medium", "high"] = "low"
     radio_atlas_ai_timeout_seconds: float = Field(default=60.0, gt=0)
+    # Story 2.3 limits. The budget is the hard cap on spend per UTC day.
+    radio_atlas_ai_daily_budget_usd: Decimal = Field(default=Decimal("2.00"), ge=0)
+    radio_atlas_ai_visitor_calls_per_hour: int = Field(default=10, gt=0)
+    radio_atlas_ai_regenerations_per_day: int = Field(default=3, ge=0)
 
     @field_validator("radio_atlas_database_url", mode="before")
     @classmethod

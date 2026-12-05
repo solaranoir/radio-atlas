@@ -103,8 +103,8 @@ model.
 
 Story 2.2 (`app/ai/providers/anthropic.py`) calls Claude through the official
 `anthropic` Python SDK, capped below version 2. It is used only when
-`RADIO_ATLAS_AI_PROVIDER=anthropic`. **Don't enable it in production until
-Story 2.3's daily budget is in place (ADR-011).**
+`RADIO_ATLAS_AI_PROVIDER=anthropic`. Application code never calls it directly:
+every call goes through the guard below, which enforces the daily budget.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
@@ -142,6 +142,63 @@ Errors:
 Error messages carry the API's error type and message, never the request
 or the key.
 
+## Guard: budget, retries, limits and checks
+
+Story 2.3 (`app/ai/guard/`). AI features call `GuardedModel.complete(request,
+visitor=..., regeneration_of=...)`, built by `get_guarded_model(settings)`,
+and never a provider directly. They get a `CompletionResponse` or an
+`AIUnavailableError`, never a provider error. The error's `reason` is one of
+`budget_exhausted`, `rate_limited`, `provider_unavailable`, `output_rejected`,
+`refused` or `misconfigured`. Its `user_message` is safe to show; `detail` is
+for logs. On any of them the caller serves the cached story or a "story
+unavailable" response (ADR-011).
+
+Each call, in order:
+
+1. **Rate limits.** Per visitor (default 10 calls an hour) and per story
+   being regenerated (default 3 a day). Counted in memory: the API runs as
+   one instance, and the stored budget is the hard cap if a restart forgets
+   the counts. The API layer decides what identifies a visitor and hashes it.
+2. **Price.** The model needs a known price in `app/ai/guard/pricing.py`
+   (Claude Haiku 5.5: $0.10 in and $0.50 out per million tokens; cache reads
+   0.1x and writes 1.25x of input). An unpriced model is refused as
+   `misconfigured` before any call, so switching to an expensive model
+   needs a deliberate price entry. `mock` and `recorded` are free.
+3. **Budget.** Each attempt is charged its worst case before it is sent:
+   the prompt at the cache-write price (estimated at 3 characters per token)
+   plus all of `max_tokens` as output. The charge is one atomic statement on
+   `ai_spend_days` that refuses it if the UTC day would pass
+   `RADIO_ATLAS_AI_DAILY_BUDGET_USD` (default 2.00), so concurrent calls can't
+   overspend together. After a successful attempt the charge is corrected to
+   the real cost from token usage. A failed attempt keeps its worst-case
+   charge, because what was billed is unknown; a crash mid-call does the
+   same. Both err toward spending less.
+4. **Timeouts.** Each attempt is limited to `RADIO_ATLAS_AI_TIMEOUT_SECONDS`
+   (default 60), and all attempts and waits together to twice that.
+5. **Retries.** Only retryable errors (timeouts, overload, 5xx, broken
+   streams, 429) are retried, up to 3 attempts. Backoff doubles from 1 s
+   (capped at 8 s) with jitter, or waits for `retry-after`; a `retry-after`
+   over 30 s, or a wait past the deadline, ends the call. Credentials,
+   unknown models and bad requests fail at once as `misconfigured`. Every
+   attempt is charged.
+6. **Output validation.** Refusals, answers cut off at `max_tokens`, empty
+   or over-long answers, and structured answers that aren't valid JSON or
+   lack required fields are rejected. A rejected answer is paid for but not
+   retried: the same prompt mostly fails the same way.
+7. **Safety checks.** Stories are public and built partly from public data
+   (spot comments, station names) that could carry injected instructions.
+   Text, including every string inside a structured answer, is rejected if
+   it contains a link, HTML markup or script, an email address, or control
+   characters. Callers can add their own checks per call (for example, that
+   a story only cites evidence it was given).
+
+Each attempt is logged (`operation: ai_call`) with its outcome, purpose,
+model, request id, tokens, latency and cost; never the prompt or the answer.
+
+`ai_spend_days` has one row per UTC day: `spent_usd`, `attempt_count` and
+`refused_count` (attempts refused by the budget). To see today's spend:
+`SELECT * FROM ai_spend_days ORDER BY day DESC LIMIT 7;`
+
 ## Tests
 
 `tests/unit/ai/providers/test_providers.py` covers request validation,
@@ -153,3 +210,11 @@ no key and costs nothing. It covers the request on the wire, dropping
 thinking, usage, structured output, stop reasons, every error mapping, an
 error mid-stream, network failures, and that the SDK makes exactly one
 attempt. The live API test is Story 2.4, deferred to the paid run in #239.
+
+`tests/unit/ai/guard/` runs the guard with scripted providers and a fake
+clock: spend and settlement, the budget (including concurrent calls and the
+UTC day), backoff, `retry-after`, the deadline, hung attempts, permanent
+failures, every output rejection, ordinary propagation text passing the
+safety checks, rate limits and the settings. `tests/integration/ai/
+test_spend_ledger.py` checks the stored budget on Postgres, including 20
+concurrent charges never passing it.
