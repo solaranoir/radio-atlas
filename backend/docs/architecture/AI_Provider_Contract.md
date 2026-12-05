@@ -40,11 +40,12 @@ deltas add up to the final text.
 | `system` | Instructions |
 | `messages` | The conversation; at least one, the first from the user |
 | `max_tokens` | Required, 1–32,000. Every call is bounded (ADR-011) |
-| `temperature` | Optional, 0–1 |
 | `stop_sequences` | Optional |
 | `model` | Optional override of the provider's default |
 | `json_schema` | Optional: asks for output matching a JSON Schema. Callers still validate the result |
 | `purpose` | The feature making the call, for logs and cost reports (for example `qso_story`). Not sent to the model |
+
+There is no `temperature`. Claude Haiku 5.5 rejects non-default values, and newer API versions reject the field on every model, so prompts steer the output instead.
 
 `fingerprint()` is a SHA-256 over everything sent to the model, which leaves
 out `purpose`. Recorded responses are keyed by it.
@@ -98,9 +99,57 @@ Both stream in small pieces and estimate token usage at four characters a
 token, so streaming, parsing and cost code runs as it will against a real
 model.
 
+## Anthropic provider
+
+Story 2.2 (`app/ai/providers/anthropic.py`) calls Claude through the official
+`anthropic` Python SDK, capped below version 2. It is used only when
+`RADIO_ATLAS_AI_PROVIDER=anthropic`. **Don't enable it in production until
+Story 2.3's daily budget is in place (ADR-011).**
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `ANTHROPIC_API_KEY` | none | The API key, read by the SDK |
+| `RADIO_ATLAS_AI_MODEL` | `claude-haiku-5-5` | Used when a request names no model |
+| `RADIO_ATLAS_AI_EFFORT` | `low` | `low`, `medium` or `high`. Claude Haiku 5.5 always thinks, and thinking tokens are billed as output and count toward `max_tokens` |
+| `RADIO_ATLAS_AI_TIMEOUT_SECONDS` | `60` | Per request |
+
+Requests:
+
+- `max_tokens`, `system`, `messages` and `stop_sequences` are passed through.
+- Effort goes in `output_config.effort`, and a request's `json_schema` goes in `output_config.format` (structured output).
+- A request ending in an assistant message is refused with `ProviderRequestError` before any call, because Haiku 5.5 rejects prefill with a 400.
+
+Responses:
+
+- Requests are streamed, and `complete()` collects the stream.
+- Only text blocks become the response text; thinking is dropped.
+- Usage includes cache reads and writes. `request_id` is Anthropic's `request-id`.
+- Stop reasons map to the contract: `model_context_window_exceeded` becomes `max_tokens` (the output is incomplete), and `tool_use` and `pause_turn` become `other`.
+
+The SDK's own retries are off (`max_retries=0`). Story 2.3 does the
+retrying, so that every attempt counts against the daily budget.
+
+Errors:
+
+| From the API | Contract error |
+| --- | --- |
+| Timeout | `ProviderTimeoutError` |
+| Connection failure, 5xx, 529 overloaded, an error event mid-stream | `ProviderUnavailableError` |
+| 429 | `ProviderRateLimitError`, with `retry-after` |
+| 401, 403, missing credentials | `ProviderAuthError` |
+| Other 4xx (bad request, unknown model, too large) | `ProviderRequestError` |
+
+Error messages carry the API's error type and message, never the request
+or the key.
+
 ## Tests
 
 `tests/unit/ai/providers/test_providers.py` covers request validation,
 fingerprints, response flags, which errors can be retried, the mock's
 ordering, stop sequences, truncation, scripted errors and broken streams,
-stream collection, recording and replay, and the provider setting.
+stream collection, recording and replay, and the provider setting. `tests/unit/ai/providers/test_anthropic.py` runs the adapter on the real SDK
+over a fake HTTP transport with hand-written server-sent events, so it needs
+no key and costs nothing. It covers the request on the wire, dropping
+thinking, usage, structured output, stop reasons, every error mapping, an
+error mid-stream, network failures, and that the SDK makes exactly one
+attempt. The live API test is Story 2.4, deferred to the paid run in #239.

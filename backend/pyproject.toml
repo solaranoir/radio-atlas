@@ -20,6 +20,9 @@ dependencies = [
     "pydantic-settings",
     "psycopg[binary]",
     "alembic",
+    # Phase 4 model provider (Story 2.2). Capped at the major version: Render
+    # builds install the newest release (see the opentelemetry pin above).
+    "anthropic>=1,<2",
     "asyncpg",
     "sqlalchemy==2.0.52",
 ]
