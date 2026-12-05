@@ -1,10 +1,11 @@
 import asyncio
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from sqlalchemy.orm import Session
 
+from app.analytics.aggregation.scheduler import HOUR
 from app.ingestion.retention import (
     RetentionResult,
     delete_spots_between,
@@ -63,16 +64,18 @@ def test_job_logs_completion() -> None:
 
 
 @pytest.mark.asyncio
-async def test_runtime_waits_then_runs_repeatedly_in_a_thread() -> None:
-    sleep = AsyncMock(side_effect=[None, None, asyncio.CancelledError()])
+async def test_runtime_runs_at_forty_past_each_hour_under_the_shared_lock() -> None:
+    heavy_jobs = asyncio.Lock()
+    schedule = AsyncMock()
 
     with (
-        patch("app.ingestion.retention.asyncio.sleep", sleep),
+        patch("app.ingestion.retention.run_on_schedule", schedule),
         patch("app.ingestion.retention.run_retention_job") as job,
-        pytest.raises(asyncio.CancelledError),
     ):
-        await run_retention_runtime(14, initial_delay_seconds=5, interval_seconds=60)
+        await run_retention_runtime(14, heavy_jobs=heavy_jobs)
+        assert schedule.await_args is not None
+        run, kwargs = schedule.await_args.args[0], schedule.await_args.kwargs
+        await run()
 
-    assert job.call_count == 2
-    job.assert_called_with(14)
-    assert [call.args[0] for call in sleep.await_args_list] == [5, 60, 60]
+    assert kwargs == {"every": HOUR, "offset": timedelta(minutes=40), "heavy_jobs": heavy_jobs}
+    job.assert_called_once_with(14)

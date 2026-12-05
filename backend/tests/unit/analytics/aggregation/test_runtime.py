@@ -1,3 +1,4 @@
+import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -59,6 +60,20 @@ async def test_aggregation_runtime_starts_schedules() -> None:
     assert hourly.func is run_hourly_job
     assert hourly.args == (None,)
     assert daily is run_daily_job
+    assert isinstance(run_schedules.await_args.kwargs["heavy_jobs"], asyncio.Lock)
+
+
+@pytest.mark.asyncio
+async def test_aggregation_runtime_uses_the_lock_it_is_given() -> None:
+    heavy_jobs = asyncio.Lock()
+    with patch(
+        "app.analytics.aggregation.runtime.run_aggregation_schedules",
+        new_callable=AsyncMock,
+    ) as run_schedules:
+        await run_aggregation_runtime(heavy_jobs=heavy_jobs)
+
+    assert run_schedules.await_args is not None
+    assert run_schedules.await_args.kwargs["heavy_jobs"] is heavy_jobs
 
 
 @pytest.mark.asyncio

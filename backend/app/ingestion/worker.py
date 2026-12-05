@@ -28,16 +28,20 @@ async def run_worker() -> None:
                 if settings.radio_atlas_live_rollups_enabled
                 else None
             )
+            # Rollups and retention take turns: never two heavy scans at once.
+            heavy_jobs = asyncio.Lock()
             workers = [
                 tasks.create_task(run_ingestion_runtime(live_rollups)),
-                tasks.create_task(run_aggregation_runtime(live_rollups)),
+                tasks.create_task(run_aggregation_runtime(live_rollups, heavy_jobs=heavy_jobs)),
                 tasks.create_task(
                     run_replay_cleanup_runtime(settings.radio_atlas_replay_session_ttl_seconds)
                 ),
             ]
             retention_days = settings.radio_atlas_spot_retention_days
             if retention_days > 0:
-                workers.append(tasks.create_task(run_retention_runtime(retention_days)))
+                workers.append(
+                    tasks.create_task(run_retention_runtime(retention_days, heavy_jobs=heavy_jobs))
+                )
             await stop.wait()
             for worker in workers:
                 worker.cancel()

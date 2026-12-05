@@ -28,6 +28,27 @@ The raw-spot rollup remains the fallback. The worker writes an hour from memory 
 
 The counts take memory on the 512 MB worker. One peak hour (952,467 spots, about 864,000 distinct sender–receiver pairs) took about 80 MB, and about 120 MB with three times as many callsigns. Building the rows to write adds 10–26 MB for a few tenths of a second. Counting costs about 3 µs per spot (`python -m benchmarks.live_rollup_memory`; results in `backend/benchmarks/results/live_rollups.json`). Memory grows with spots per hour, because nearly every spot is a distinct pair, so check worker memory before widening the MQTT topics. `RADIO_ATLAS_LIVE_ROLLUPS_ENABLED=false` turns this off and rolls up every hour from raw spots, as before. Daily rollups are still built from raw spots (issue #128).
 
+### Worker schedule and deploys
+
+The worker's database-heavy jobs run at fixed UTC times, never at startup, and one at a time:
+
+| Job | When |
+| --- | --- |
+| Hourly rollup refresh | 15 minutes past each hour, after the live write at 10 past |
+| Daily rollup refresh (last two completed days) | 02:00 UTC |
+| Spot retention | 40 minutes past each hour |
+
+They share one lock. A job that comes due while another runs waits for it, then schedules its next run from when it finished, so late runs are skipped rather than stacked. The hourly refresh looks back two hours and the daily refresh two days, so a skipped or missed run (for example during a deploy at 02:00) is covered by the next. The live write every minute is light and does not take the lock.
+
+Before December 2026 every job also ran when the worker started. Each deploy then began a two-day daily rollup (about 100 minutes of raw-spot scans) alongside the hourly rollup and ingestion. On 2026-12-05 four merges between 14:47 and 15:38 UTC, near the daily peak, were followed at 16:08 by Postgres being killed for memory (`terminated by signal 9`). It recovered in about 10 seconds.
+
+Every restart also costs the in-progress hour its in-memory rollup, so render.yaml limits automatic deploys with `buildFilter`:
+
+- The API redeploys for changes under `backend/` except docs, tests, benchmarks and Markdown.
+- The worker also ignores `backend/scripts/` and `backend/app/ai/`. It never imports `app.ai`, and `tests/unit/ingestion/test_worker_imports.py` fails if it starts to. If that test fails, remove `backend/app/ai/**` from the worker's `ignoredPaths`.
+
+Filters apply only to automatic deploys; manual deploys always run. Changes to render.yaml are synced regardless of the filters, and a sync replaces each service's filter settings. Render documents `buildFilter` for all Git-backed services. After the first sync, check that a docs-only merge leaves the worker running. Even with the filters, merges that change worker code are best made outside 13:00–17:00 UTC.
+
 ### Database memory
 
 The database plan has 256 MB of memory, and load tests (Story 8.3, `backend/docs/testing/Load_Test_Baselines.md`) got PostgreSQL killed for memory, which resets every connection. Two settings limit that:
@@ -41,7 +62,7 @@ The station leaderboard reads per-bucket top-500 tables (`analytics_station_top_
 
 ## Spot retention and MQTT topics
 
-The worker deletes raw spots older than `RADIO_ATLAS_SPOT_RETENTION_DAYS` (application default 14; render.yaml sets 3; 0 disables; minimum 1). Retention runs 5 minutes after the worker starts and then hourly. Each expired UTC day is processed oldest-first. Each hour of the day that has no hourly rollup yet is rolled up from raw spots and committed on its own. The day's daily rollup is then rebuilt and the day is recorded in `spot_retention_days` in one transaction, and its spots are deleted in 10,000-row committed batches. Hours the hourly refresh already rolled up are not recomputed, so a run on a healthy system does little aggregation work. Rollups are kept indefinitely, so analytics, the timeline and anomaly detection keep their full history. Raw-spot replay covers only the retention window.
+The worker deletes raw spots older than `RADIO_ATLAS_SPOT_RETENTION_DAYS` (application default 14; render.yaml sets 3; 0 disables; minimum 1). Retention runs at 40 minutes past each hour (see Worker schedule and deploys). Each expired UTC day is processed oldest-first. Each hour of the day that has no hourly rollup yet is rolled up from raw spots and committed on its own. The day's daily rollup is then rebuilt and the day is recorded in `spot_retention_days` in one transaction, and its spots are deleted in 10,000-row committed batches. Hours the hourly refresh already rolled up are not recomputed, so a run on a healthy system does little aggregation work. Rollups are kept indefinitely, so analytics, the timeline and anomaly detection keep their full history. Raw-spot replay covers only the retention window.
 
 The daily incremental refresh, which rebuilds the last two completed days from raw spots, skips days already recorded in `spot_retention_days`, so the retention window can be shorter than its lookback. Both jobs take a per-day advisory lock before deciding whether to aggregate a day, so the refresh never re-aggregates a day whose spots retention is deleting.
 
@@ -80,7 +101,7 @@ The production settings of five bands, 3 retention days and a 35 GB disk follow 
 - **Zero does not always mean no activity.** Minute-resolution timeline buckets older than the raw window count as zero. Downtime gaps also look like quiet periods.
 - **Outages leave permanent gaps.** The worker reads a live MQTT feed and does not backfill, so spots published while it is stopped are not recovered.
 - **The storage guard pauses rather than recovers.** Once the database reaches `RADIO_ATLAS_SPOT_STORAGE_LIMIT_GB`, spots are dropped until an operator frees space, so the pause leaves a gap in the data. Raising the ingestion rate or retention days can still trip it.
-- **Some rollups still scan raw spots.** Hourly rollups come from the worker's memory, except for the hour around each deploy or restart and hours with too many late spots, which scan their raw spots and take minutes each on the 0.1 CPU database. Daily rollups always scan a full day of raw spots (see issue #128).
+- **Some rollups still scan raw spots.** Hourly rollups come from the worker's memory, except for the hour around each deploy or restart and hours with too many late spots, which scan their raw spots and take minutes each on the 0.1 CPU database. Daily rollups always scan a full day of raw spots (see issue #128); they run at 02:00 UTC, never on deploy.
 - **Capacity figures are estimates.** The ingestion rates come from two short samples, and bytes per spot comes from synthetic data. The current topics run close to the disk budget of about 230 spots/s on average. Check real disk use for several days after changing topics or retention.
 - **Rollups grow indefinitely.** Hourly station rollups add one row per callsign, direction and hour and are never deleted. Their long-term size has not been measured, so include them in disk reviews.
 
