@@ -1,8 +1,9 @@
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.analytics.aggregation.persistence import (
@@ -19,6 +20,7 @@ from app.analytics.aggregation.station_tops import refresh_station_top
 from app.infrastructure.database.models import (
     AnalyticsBandDaily,
     AnalyticsBandHourly,
+    AnalyticsLiveHour,
     AnalyticsStationDaily,
     AnalyticsStationHourly,
     SpotRetentionDay,
@@ -39,6 +41,7 @@ class AggregationCounts:
     station_rows: int = 0
     spots_aggregated: int = 0
     days_skipped: int = 0
+    hours_skipped: int = 0
 
     def add(self, other: "AggregationCounts") -> None:
         self.buckets += other.buckets
@@ -46,6 +49,7 @@ class AggregationCounts:
         self.station_rows += other.station_rows
         self.spots_aggregated += other.spots_aggregated
         self.days_skipped += other.days_skipped
+        self.hours_skipped += other.hours_skipped
 
     def as_log_fields(self) -> dict[str, int]:
         return {
@@ -54,6 +58,7 @@ class AggregationCounts:
             "station_rows": self.station_rows,
             "spots_aggregated": self.spots_aggregated,
             "days_skipped": self.days_skipped,
+            "hours_skipped": self.hours_skipped,
         }
 
 
@@ -239,20 +244,46 @@ def run_daily_backfill(
     return counts
 
 
+def live_hours_between(session: Session, start: datetime, end: datetime) -> set[datetime]:
+    """Hours in [start, end) whose rollups the worker wrote from memory (#110)."""
+
+    return set(
+        session.scalars(
+            select(AnalyticsLiveHour.bucket_start).where(
+                AnalyticsLiveHour.bucket_start >= start,
+                AnalyticsLiveHour.bucket_start < end,
+            )
+        )
+    )
+
+
 def run_hourly_incremental_refresh(
     session: Session,
     *,
     now: datetime,
     lookback_hours: int = 2,
+    covered_live: Callable[[datetime], bool] | None = None,
 ) -> AggregationCounts:
+    """Roll up the last ``lookback_hours`` completed hours from raw spots.
+
+    This is the fallback for hours the worker did not count from memory
+    (issue #110): hours marked in ``analytics_live_hours`` are skipped, and so
+    are hours ``covered_live`` says the worker will still write.
+    """
+
     current_hour = floor_to_hour(now)
     start_time = current_hour - timedelta(hours=lookback_hours)
+    written = live_hours_between(session, start_time, current_hour)
 
-    return run_hourly_backfill(
-        session,
-        start_time=start_time,
-        end_time=current_hour,
-    )
+    counts = AggregationCounts()
+    hour = start_time
+    while hour < current_hour:
+        if hour in written or (covered_live is not None and covered_live(hour)):
+            counts.hours_skipped += 1
+        else:
+            counts.add(run_hourly_aggregation(session, bucket_start=hour))
+        hour += timedelta(hours=1)
+    return counts
 
 
 def run_daily_incremental_refresh(

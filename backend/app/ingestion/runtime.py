@@ -1,3 +1,4 @@
+from app.analytics.aggregation.live import LiveRollups
 from app.config import get_settings
 from app.infrastructure.database.session import create_session
 from app.ingestion.noaa import run_noaa_ingestion
@@ -9,7 +10,7 @@ from app.providers.noaa import NOAAProvider
 from app.providers.psk_reporter import PSKReporterProvider
 
 
-async def run_ingestion_runtime() -> None:
+async def run_ingestion_runtime(live_rollups: LiveRollups | None = None) -> None:
     noaa_provider = NOAAProvider()
     settings = get_settings()
     psk_reporter_provider = PSKReporterProvider(
@@ -37,6 +38,7 @@ async def run_ingestion_runtime() -> None:
                 session,
                 psk_reporter_provider,
                 storage_guard=storage_guard,
+                live_rollups=live_rollups,
             )
 
     try:

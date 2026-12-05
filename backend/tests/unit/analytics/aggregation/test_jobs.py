@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.analytics.aggregation.jobs import (
     ROLLUP_DAY_LOCK_NAMESPACE,
+    AggregationCounts,
     floor_to_day,
     floor_to_hour,
     lock_rollup_day,
@@ -144,18 +145,56 @@ def test_daily_backfill_processes_each_completed_bucket() -> None:
 def test_hourly_incremental_refresh_reprocesses_completed_buckets() -> None:
     session = MagicMock(spec=Session)
 
-    with patch("app.analytics.aggregation.jobs.run_hourly_backfill") as run_backfill:
-        run_hourly_incremental_refresh(
+    with (
+        patch("app.analytics.aggregation.jobs.live_hours_between", return_value=set()),
+        patch(
+            "app.analytics.aggregation.jobs.run_hourly_aggregation",
+            return_value=AggregationCounts(buckets=1),
+        ) as run_hourly,
+    ):
+        counts = run_hourly_incremental_refresh(
             session,
             now=datetime(2026, 9, 19, 14, 37, tzinfo=UTC),
             lookback_hours=2,
         )
 
-    run_backfill.assert_called_once_with(
+    assert [call.kwargs["bucket_start"] for call in run_hourly.call_args_list] == [
+        datetime(2026, 9, 19, 12, 0, tzinfo=UTC),
+        datetime(2026, 9, 19, 13, 0, tzinfo=UTC),
+    ]
+    assert (counts.buckets, counts.hours_skipped) == (2, 0)
+
+
+def test_hourly_incremental_refresh_skips_hours_counted_in_the_worker() -> None:
+    session = MagicMock(spec=Session)
+    written = datetime(2026, 9, 19, 11, 0, tzinfo=UTC)
+    pending = datetime(2026, 9, 19, 13, 0, tzinfo=UTC)
+
+    with (
+        patch(
+            "app.analytics.aggregation.jobs.live_hours_between", return_value={written}
+        ) as live_hours,
+        patch(
+            "app.analytics.aggregation.jobs.run_hourly_aggregation",
+            return_value=AggregationCounts(buckets=1),
+        ) as run_hourly,
+    ):
+        counts = run_hourly_incremental_refresh(
+            session,
+            now=datetime(2026, 9, 19, 14, 37, tzinfo=UTC),
+            lookback_hours=3,
+            covered_live=lambda hour: hour == pending,
+        )
+
+    live_hours.assert_called_once_with(
         session,
-        start_time=datetime(2026, 9, 19, 12, 0, tzinfo=UTC),
-        end_time=datetime(2026, 9, 19, 14, 0, tzinfo=UTC),
+        datetime(2026, 9, 19, 11, 0, tzinfo=UTC),
+        datetime(2026, 9, 19, 14, 0, tzinfo=UTC),
     )
+    assert [call.kwargs["bucket_start"] for call in run_hourly.call_args_list] == [
+        datetime(2026, 9, 19, 12, 0, tzinfo=UTC)
+    ]
+    assert (counts.buckets, counts.hours_skipped) == (1, 2)
 
 
 def test_daily_incremental_refresh_reprocesses_completed_buckets() -> None:

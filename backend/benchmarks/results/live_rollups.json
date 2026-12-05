@@ -1,0 +1,28 @@
+{
+  "recorded_at": "2026-12-05T02:07:18+00:00",
+  "basis": "one peak hour counted in memory, Python 3.12 backend image; worker plan 0.5 CPU / 512 MB",
+  "seeded": {
+    "spots": 952467,
+    "distinct_pairs": 863839,
+    "callsigns": 24000,
+    "band_rows": 15,
+    "station_rows": 24000,
+    "rss_before_mb": 53.9,
+    "accumulator_mb": 78.5,
+    "rows_mb": 9.9,
+    "count_us_per_spot": 2.95,
+    "build_rows_seconds": 0.25
+  },
+  "wide": {
+    "spots": 952467,
+    "distinct_pairs": 949766,
+    "callsigns": 71999,
+    "band_rows": 15,
+    "station_rows": 71999,
+    "rss_before_mb": 70.2,
+    "accumulator_mb": 118.1,
+    "rows_mb": 26.1,
+    "count_us_per_spot": 3.57,
+    "build_rows_seconds": 0.43
+  }
+}

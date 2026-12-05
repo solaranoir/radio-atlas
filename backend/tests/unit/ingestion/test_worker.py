@@ -5,10 +5,11 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from app.analytics.aggregation.live import LiveRollups
 from app.ingestion.worker import run_worker
 
 
-async def _forever() -> None:
+async def _forever(*_: object) -> None:
     await asyncio.Event().wait()
 
 
@@ -38,3 +39,32 @@ async def test_worker_starts_retention_only_when_enabled(
     assert retention.called is expected
     if expected:
         retention.assert_called_once_with(retention_days)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("enabled", [True, False])
+async def test_worker_shares_live_rollups_between_ingestion_and_aggregation(
+    enabled: bool,
+) -> None:
+    settings = MagicMock(
+        radio_atlas_spot_retention_days=0,
+        radio_atlas_replay_session_ttl_seconds=3600,
+        radio_atlas_live_rollups_enabled=enabled,
+    )
+    ingestion = MagicMock(side_effect=_forever)
+    aggregation = MagicMock(side_effect=_forever)
+
+    with (
+        patch("app.ingestion.worker.run_ingestion_runtime", ingestion),
+        patch("app.ingestion.worker.run_aggregation_runtime", aggregation),
+        patch("app.ingestion.worker.run_replay_cleanup_runtime", side_effect=_forever),
+        patch("app.ingestion.worker.get_settings", return_value=settings),
+    ):
+        asyncio.get_running_loop().call_later(0.05, os.kill, os.getpid(), signal.SIGTERM)
+        await asyncio.wait_for(run_worker(), timeout=5)
+
+    [live] = ingestion.call_args.args
+    aggregation.assert_called_once_with(live)
+    assert isinstance(live, LiveRollups) is enabled
+    if not enabled:
+        assert live is None

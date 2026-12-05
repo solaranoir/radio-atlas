@@ -199,6 +199,7 @@ async def test_runtime_psk_job_uses_session() -> None:
         job_session,
         psk_provider,
         storage_guard=ANY,
+        live_rollups=None,
     )
 
 

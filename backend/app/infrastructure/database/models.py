@@ -682,6 +682,27 @@ class AnalyticsStationTopDaily(Base):
     observation_count: Mapped[int] = mapped_column(BigInteger, nullable=False)
 
 
+class AnalyticsLiveHour(Base):
+    """An hour whose rollups the worker counted from memory (issue #110).
+
+    The hourly raw-spot refresh skips these hours. A row is removed when too
+    many spots for the hour arrive after it was written, so the fallback
+    rebuilds it from raw spots.
+    """
+
+    __tablename__ = "analytics_live_hours"
+
+    bucket_start: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    observation_count: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    # Spots stored for the hour after it was written; not in its rollups.
+    late_spot_count: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    written_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
+
+
 class ReplaySessionRecord(Base):
     __tablename__ = "replay_sessions"
 
