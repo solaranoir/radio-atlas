@@ -1,16 +1,19 @@
 import uuid
-from datetime import datetime
+from datetime import date, datetime
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    Date,
     DateTime,
     Double,
     ForeignKey,
     Identity,
     Index,
     Integer,
+    Numeric,
     SmallInteger,
     String,
     UniqueConstraint,
@@ -697,6 +700,27 @@ class AnalyticsLiveHour(Base):
     # Spots stored for the hour after it was written; not in its rollups.
     late_spot_count: Mapped[int] = mapped_column(BigInteger, nullable=False)
     written_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
+
+
+class AISpendDay(Base):
+    """Model spend for one UTC day, for the daily budget (ADR-011, Phase 4 Story 2.3).
+
+    Each attempt is charged its worst case before it is sent, and the
+    difference is refunded once its real usage is known. A crash between the
+    two leaves the worst case charged, which errs toward spending less.
+    """
+
+    __tablename__ = "ai_spend_days"
+
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    spent_usd: Mapped[Decimal] = mapped_column(Numeric(12, 6), nullable=False)
+    attempt_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    refused_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),

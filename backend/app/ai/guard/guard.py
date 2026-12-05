@@ -1,0 +1,230 @@
+"""Every model call goes through ``GuardedModel`` (Phase 4 Story 2.3, ADR-011).
+
+For one call, in order:
+
+1. Rate limits: per visitor, and per story being regenerated.
+2. Price: the model must have a known price (free providers cost nothing).
+3. Budget: each attempt is charged its worst case against the UTC day's
+   budget before it is sent; refused once the day would pass $2.
+4. The attempt, under a per-attempt timeout.
+5. Retries: only retryable provider errors (timeouts, overload, 5xx, 429),
+   with exponential backoff and jitter, honouring ``retry-after``, within an
+   overall deadline. Each retry is charged like a first attempt.
+6. Settlement: the charge is corrected to the real cost from token usage.
+7. Output validation and safety checks. A rejected answer is not retried:
+   the same prompt would mostly fail the same way, and retries cost money.
+
+Callers get a ``CompletionResponse`` or an ``AIUnavailableError``, whose
+``user_message`` can be shown in place of the story (or the cached story is
+served instead). Provider errors never reach callers.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import random
+import time
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
+from decimal import Decimal
+
+from app.ai.guard.budget import SpendLedger
+from app.ai.guard.checks import OutputCheck, safety_check, validate_output
+from app.ai.guard.errors import AIUnavailableError
+from app.ai.guard.limits import RateLimiter, RateLimits
+from app.ai.guard.pricing import ModelPrice, price_for
+from app.ai.providers.base import LLMProvider
+from app.ai.providers.contracts import (
+    CompletionRequest,
+    CompletionResponse,
+    ProviderError,
+    ProviderRateLimitError,
+    ProviderTimeoutError,
+)
+from app.logging.logger import get_logger
+
+logger = get_logger(__name__)
+
+
+@dataclass(frozen=True)
+class GuardPolicy:
+    daily_budget_usd: Decimal = Decimal("2.00")
+    max_attempts: int = 3
+    attempt_timeout_seconds: float = 60.0
+    # All attempts and waits together.
+    deadline_seconds: float = 120.0
+    backoff_base_seconds: float = 1.0
+    backoff_max_seconds: float = 8.0
+    # A rate limit asking for a longer wait than this ends the call.
+    max_retry_after_seconds: float = 30.0
+    limits: RateLimits = RateLimits()
+
+
+def _today() -> date:
+    return datetime.now(UTC).date()
+
+
+class GuardedModel:
+    def __init__(
+        self,
+        provider: LLMProvider,
+        ledger: SpendLedger,
+        policy: GuardPolicy = GuardPolicy(),
+        *,
+        checks: Sequence[OutputCheck] = (safety_check,),
+        today: Callable[[], date] = _today,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        clock: Callable[[], float] = time.monotonic,
+        jitter: Callable[[], float] = random.random,
+    ) -> None:
+        self.provider = provider
+        self.ledger = ledger
+        self.policy = policy
+        self.checks = tuple(checks)
+        self.limiter = RateLimiter(policy.limits, clock=clock)
+        self._today = today
+        self._sleep = sleep
+        self._clock = clock
+        self._jitter = jitter
+
+    async def complete(
+        self,
+        request: CompletionRequest,
+        *,
+        visitor: str,
+        regeneration_of: str | None = None,
+        checks: Sequence[OutputCheck] = (),
+    ) -> CompletionResponse:
+        """One validated answer, or ``AIUnavailableError``.
+
+        ``visitor`` identifies who asked (hashed by the API layer).
+        ``regeneration_of`` names the story when a visitor asks for a new
+        version of one; those are limited per story. ``checks`` are extra
+        output checks for this call, after the standard ones.
+        """
+
+        blocked = self.limiter.check(visitor, regeneration_of)
+        if blocked is not None:
+            limit, wait = blocked
+            raise AIUnavailableError(
+                "rate_limited", f"{limit} limit reached", retry_after_seconds=wait
+            )
+        model = self.provider.model_for(request)
+        price = price_for(self.provider.name, model)
+        if price is None:
+            raise AIUnavailableError(
+                "misconfigured", f"no price is known for {self.provider.name}/{model}"
+            )
+        self.limiter.record(visitor, regeneration_of)
+
+        response = await self._attempts(request, price)
+        for check in (*self.checks, *checks):
+            reason = check(response)
+            if reason is not None:
+                self._log("rejected", request, response=response, reason=reason)
+                raise AIUnavailableError("output_rejected", reason)
+        return response
+
+    async def _attempts(self, request: CompletionRequest, price: ModelPrice) -> CompletionResponse:
+        policy = self.policy
+        started = self._clock()
+        for attempt in range(1, policy.max_attempts + 1):
+            day = self._today()
+            charge = price.worst_case(request)
+            if charge and not await self.ledger.try_charge(
+                day, charge, budget=policy.daily_budget_usd
+            ):
+                self._log("budget_exhausted", request, attempt=attempt)
+                raise AIUnavailableError("budget_exhausted", f"daily budget reached on {day}")
+
+            remaining = policy.deadline_seconds - (self._clock() - started)
+            try:
+                async with asyncio.timeout(min(policy.attempt_timeout_seconds, remaining)):
+                    response = await self.provider.complete(request)
+            except TimeoutError:
+                error: ProviderError = ProviderTimeoutError(
+                    "attempt timed out", provider=self.provider.name
+                )
+            except ProviderError as provider_error:
+                error = provider_error
+            else:
+                cost = price.cost(response.usage)
+                if charge > cost:
+                    await self.ledger.refund(day, charge - cost)
+                self._log("completed", request, response=response, attempt=attempt, cost=cost)
+                reason = validate_output(response, request)
+                if reason is not None:
+                    self._log("rejected", request, response=response, reason=reason)
+                    raise AIUnavailableError(
+                        "refused" if response.refused else "output_rejected", reason
+                    )
+                return response
+
+            self._log("failed", request, attempt=attempt, reason=str(error))
+            if not error.retryable:
+                # Credentials, an unknown model, a bad request: retrying won't help.
+                raise AIUnavailableError("misconfigured", str(error)) from error
+            wait = self._backoff(attempt, error)
+            elapsed = self._clock() - started
+            if (
+                attempt == policy.max_attempts
+                or wait is None
+                or elapsed + wait >= policy.deadline_seconds
+            ):
+                raise AIUnavailableError(
+                    "provider_unavailable",
+                    f"gave up after {attempt} attempt(s): {error}",
+                    retry_after_seconds=(
+                        error.retry_after_seconds
+                        if isinstance(error, ProviderRateLimitError)
+                        else None
+                    ),
+                ) from error
+            await self._sleep(wait)
+        raise AssertionError("unreachable")
+
+    def _backoff(self, attempt: int, error: ProviderError) -> float | None:
+        policy = self.policy
+        if isinstance(error, ProviderRateLimitError) and error.retry_after_seconds is not None:
+            if error.retry_after_seconds > policy.max_retry_after_seconds:
+                return None
+            return error.retry_after_seconds
+        ceiling = min(
+            policy.backoff_max_seconds, policy.backoff_base_seconds * 2.0 ** (attempt - 1)
+        )
+        # Full jitter, but never less than half the ceiling.
+        return ceiling * (0.5 + self._jitter() / 2)
+
+    def _log(
+        self,
+        outcome: str,
+        request: CompletionRequest,
+        *,
+        response: CompletionResponse | None = None,
+        attempt: int | None = None,
+        cost: Decimal | None = None,
+        reason: str | None = None,
+    ) -> None:
+        extra: dict[str, object] = {
+            "operation": "ai_call",
+            "outcome": outcome,
+            "purpose": request.purpose,
+            "provider": self.provider.name,
+        }
+        if attempt is not None:
+            extra["attempt"] = attempt
+        if response is not None:
+            extra |= {
+                "model": response.model,
+                "request_id": response.request_id,
+                "input_tokens": response.usage.input_tokens,
+                "output_tokens": response.usage.output_tokens,
+                "latency_ms": response.latency_ms,
+            }
+        if cost is not None:
+            extra["cost_usd"] = str(cost)
+        if reason is not None:
+            extra["reason"] = reason
+        level = logger.info if outcome == "completed" else logger.warning
+        level("AI call %s", outcome, extra=extra)
