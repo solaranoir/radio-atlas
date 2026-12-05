@@ -68,7 +68,7 @@ correlations. The UI uses it to label evidence.
 | `type` | Extra fields | Read from |
 | --- | --- | --- |
 | `observations` | none | Raw `spots` or `solar_conditions` rows |
-| `rollup` | `table`, `bucket_start` | One `analytics_band_*` or `analytics_station_*` bucket |
+| `rollup` | `table`, `bucket_start`, `bucket_end` | One or more consecutive `analytics_band_*` or `analytics_station_*` buckets, `bucket_end` exclusive |
 | `statistic` | `statistic` (`bands`, `stations`, `solar_correlation`), `params` | The statistics engine |
 | `anomaly` | `anomaly_id`, `detector_version` | A stored anomaly event |
 
@@ -150,6 +150,45 @@ gaps. It leaves out `built_at` and `retained`. It changes only when the facts
 or their ranking change, so it is the cache key for generated stories: a
 story generated from a bundle with the same fingerprint is still correct.
 
+## Retrieval
+
+Story 1.2 (`app/ai/evidence/retrieval.py`). `EvidenceRetriever(session).retrieve(subject)`
+returns every relevant item it finds, unranked, plus gaps. Story 1.3 ranks and
+selects items into a bundle. Retrieval only reads, and calls no model.
+
+Windows of up to 48 hours read hourly rollups; longer windows read daily
+rollups. Rollup windows are widened to whole buckets, and each item's window
+says exactly what it covers. Daily rollups exist only for finished days, so a
+long window that includes today shows lower `coverage`.
+
+| Step | Source | Scope | Items | Gap when |
+| --- | --- | --- | --- | --- |
+| Anomalies | `anomaly_events` (current detector version) | The subject's event first; then up to 10 overlapping events for the subject's band and mode, its callsigns, or the Sun | `anomaly` | — (an unknown `anomaly_id` raises `SubjectNotFoundError`) |
+| Band activity | Band rollups | Subject's band and mode if given, otherwise all | `band_activity` per band and mode | No band activity |
+| Band statistics | Statistics engine | One bucket, with band and mode | `statistic`: count against the previous 24 hours (or 7 days) | — |
+| Station activity | Station rollups | Subject's `callsign`, `sender` and `receiver`, all bands | `station_activity` per callsign and direction | A callsign with no activity |
+| Path | Raw spots | `path` subjects of one hour or less, both directions | `path_activity` per direction | Longer window, aged-out spots, a timeout or no reports |
+| Solar | `solar_conditions` | Kp from 3 hours before the window, solar flux from 1 day before | `solar_condition` per type | No readings |
+
+The path step is the only raw-spot scan. It is limited to one hour because
+the production database has 0.1 CPU, and runs in a savepoint so a statement
+timeout becomes a gap rather than an error.
+
+Unique sender, receiver and counterparty counts cannot be summed across
+buckets. Over several buckets they are reported as the busiest bucket's value,
+with metric names such as `peak_hourly_unique_sender_count`.
+
+Retrieval sets a first confidence level from data sufficiency, which Story 1.3
+may refine:
+
+| Lowered to | When |
+| --- | --- |
+| `low` | Fewer than 20 observations (2 for a path), under 50% coverage, or a degenerate baseline |
+| `medium` | Fewer than 200 observations (3 for a path), under 90% coverage, or a sparse baseline |
+
+`BUILDER_VERSION` (currently `retrieval-1`) goes into each bundle's
+`builder_version`.
+
 ## Example
 
 ```json
@@ -178,7 +217,8 @@ story generated from a bundle with the same fingerprint is still correct.
       "source": {
         "type": "rollup",
         "table": "analytics_band_hourly",
-        "bucket_start": "2026-11-20T14:00:00Z"
+        "bucket_start": "2026-11-20T14:00:00Z",
+        "bucket_end": "2026-11-20T15:00:00Z"
       },
       "observations": {
         "kind": "spots",
@@ -223,3 +263,7 @@ Null fields are omitted here; serialized bundles include them.
 stability, rejection of mismatched ids, UTC normalization, observation-link
 rules, subject rules, citation lookup, the item cap and duplicate ids,
 fingerprint stability, and JSON round trips.
+`tests/integration/analytics/test_evidence_retrieval.py` covers retrieval
+against a database: scoping by anomaly, band and callsign, both directions of
+a path, gaps for missing, aged-out or oversized requests, and that every
+spot-based item's link resolves to exactly the observations it counts.

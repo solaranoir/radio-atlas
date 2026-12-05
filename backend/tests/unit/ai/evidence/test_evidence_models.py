@@ -34,6 +34,7 @@ def band_evidence(**overrides: Any) -> dict[str, Any]:
             "type": "rollup",
             "table": "analytics_band_hourly",
             "bucket_start": START,
+            "bucket_end": END,
         },
         "observations": {
             "kind": "spots",
