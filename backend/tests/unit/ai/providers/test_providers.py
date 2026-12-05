@@ -69,7 +69,7 @@ async def events(provider: LLMProvider, req: CompletionRequest) -> list[StreamEv
         ({"messages": []}, "at least 1"),
         ({"messages": [{"role": "assistant", "content": "Hi"}]}, "first message"),
         ({"messages": [{"role": "user", "content": ""}]}, "at least 1"),
-        ({"temperature": 1.5}, "less than or equal"),
+        ({"temperature": 0.2}, "Extra inputs"),
         ({"tools": []}, "Extra inputs"),
     ],
 )

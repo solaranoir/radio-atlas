@@ -36,6 +36,10 @@ class Message(_Frozen):
 class CompletionRequest(_Frozen):
     """One generation: instructions, conversation and limits.
 
+    There is no ``temperature``: Claude Haiku 5.5 rejects non-default values,
+    and newer API versions reject the field on every model. Prompts steer
+    the output instead.
+
     ``model`` overrides the provider's configured default. ``json_schema``
     asks for output that matches a JSON Schema; providers that cannot enforce
     it still pass it on as an instruction, and callers validate the result.
@@ -46,7 +50,6 @@ class CompletionRequest(_Frozen):
     system: str = ""
     messages: tuple[Message, ...] = Field(min_length=1)
     max_tokens: int = Field(gt=0, le=32_000)
-    temperature: float | None = Field(default=None, ge=0.0, le=1.0)
     stop_sequences: tuple[str, ...] = ()
     model: str | None = None
     json_schema: dict[str, Any] | None = None

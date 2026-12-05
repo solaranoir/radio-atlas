@@ -33,7 +33,13 @@ class Settings(BaseSettings):
     radio_atlas_live_rollups_enabled: bool = True
     # Model provider for AI features (Phase 4). "mock" costs nothing and is
     # the default everywhere; real providers are opt-in (ADR-011).
-    radio_atlas_ai_provider: Literal["mock"] = "mock"
+    radio_atlas_ai_provider: Literal["mock", "anthropic"] = "mock"
+    # Used by the anthropic provider (ADR-011). Claude Haiku 5.5 always
+    # thinks; thinking is billed as output, so effort defaults to low. The API
+    # key is read from ANTHROPIC_API_KEY.
+    radio_atlas_ai_model: str = "claude-haiku-5-5"
+    radio_atlas_ai_effort: Literal["low", "medium", "high"] = "low"
+    radio_atlas_ai_timeout_seconds: float = Field(default=60.0, gt=0)
 
     @field_validator("radio_atlas_database_url", mode="before")
     @classmethod
