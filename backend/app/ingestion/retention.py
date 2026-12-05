@@ -42,6 +42,7 @@ from app.analytics.aggregation.jobs import (
     run_daily_aggregation,
     run_hourly_aggregation,
 )
+from app.analytics.aggregation.scheduler import HOUR, run_on_schedule
 from app.infrastructure.database.models import AnalyticsBandHourly, Spot, SpotRetentionDay
 from app.infrastructure.database.session import create_session
 from app.logging.jobs import job_run
@@ -52,8 +53,8 @@ logger = get_logger(__name__)
 DEFAULT_DELETE_BATCH_SIZE = 10_000
 # Hourly so an expired day is removed soon after midnight UTC, not up to a day later.
 RETENTION_INTERVAL_SECONDS = 60 * 60
-# Let ingestion and the first aggregation pass settle after a (re)start.
-RETENTION_INITIAL_DELAY_SECONDS = 5 * 60
+# Minutes past each hour, clear of the hourly rollup at :15 (see the scheduler).
+RETENTION_RUN_OFFSET = timedelta(minutes=40)
 
 
 @dataclass(frozen=True)
@@ -245,13 +246,18 @@ def run_retention_job(retention_days: int) -> None:
 
 
 async def run_retention_runtime(
-    retention_days: int,
-    *,
-    initial_delay_seconds: float = RETENTION_INITIAL_DELAY_SECONDS,
-    interval_seconds: float = RETENTION_INTERVAL_SECONDS,
+    retention_days: int, *, heavy_jobs: asyncio.Lock | None = None
 ) -> None:
-    await asyncio.sleep(initial_delay_seconds)
-    while True:
+    """Retention at 40 minutes past each hour, never at startup.
+
+    It can roll up a whole expiring day from raw spots, so it shares
+    ``heavy_jobs`` with the hourly and daily rollups and never overlaps them.
+    """
+
+    async def job() -> None:
         # Blocking SQL; keep it off the event loop that serves MQTT intake.
         await asyncio.to_thread(run_retention_job, retention_days)
-        await asyncio.sleep(interval_seconds)
+
+    await run_on_schedule(
+        job, every=HOUR, offset=RETENTION_RUN_OFFSET, heavy_jobs=heavy_jobs or asyncio.Lock()
+    )

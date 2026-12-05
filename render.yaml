@@ -25,6 +25,15 @@ services:
     numInstances: 1
     dockerfilePath: backend/Dockerfile
     dockerContext: backend
+    # Redeploy only for changes the API runs (see docs/deployment/Render.md).
+    buildFilter:
+      paths:
+        - backend/**
+      ignoredPaths:
+        - backend/docs/**
+        - backend/tests/**
+        - backend/benchmarks/**
+        - backend/**/*.md
     preDeployCommand: alembic upgrade head
     healthCheckPath: /health
     envVars:
@@ -57,6 +66,19 @@ services:
     numInstances: 1
     dockerfilePath: backend/Dockerfile
     dockerContext: backend
+    # Every restart drops the hour in progress from the in-memory rollups and
+    # interrupts long jobs, so redeploy only for code the worker runs. It never
+    # imports app/ai (tests/unit/ingestion/test_worker_imports.py checks this).
+    buildFilter:
+      paths:
+        - backend/**
+      ignoredPaths:
+        - backend/docs/**
+        - backend/tests/**
+        - backend/benchmarks/**
+        - backend/scripts/**
+        - backend/app/ai/**
+        - backend/**/*.md
     dockerCommand: python -m app.ingestion.worker
     envVars:
       - key: RADIO_ATLAS_ENV

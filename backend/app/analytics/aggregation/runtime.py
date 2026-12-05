@@ -232,7 +232,16 @@ async def run_daily_job() -> None:
         await asyncio.to_thread(run_baseline_refresh)
 
 
-async def run_aggregation_runtime(live_rollups: LiveRollups | None = None) -> None:
+async def run_aggregation_runtime(
+    live_rollups: LiveRollups | None = None, *, heavy_jobs: asyncio.Lock | None = None
+) -> None:
+    """Live flushes every minute; hourly and daily rollups at fixed times.
+
+    ``heavy_jobs`` is shared with spot retention so database-heavy jobs never
+    overlap (see ``scheduler``). The light live flush does not take it.
+    """
+
+    heavy_jobs = heavy_jobs or asyncio.Lock()
     async with asyncio.TaskGroup() as tasks:
         if live_rollups is not None:
             tasks.create_task(run_live_rollup_flushes(live_rollups))
@@ -240,5 +249,6 @@ async def run_aggregation_runtime(live_rollups: LiveRollups | None = None) -> No
             run_aggregation_schedules(
                 partial(run_hourly_job, live_rollups),
                 run_daily_job,
+                heavy_jobs=heavy_jobs,
             )
         )
