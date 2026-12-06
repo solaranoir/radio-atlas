@@ -19,7 +19,6 @@ from app.ai.stories.repository import DatabaseStoryRepository
 from app.ai.stories.service import QSOStoryService, build_evidence
 from app.config import Settings
 from app.infrastructure.database.models import EvidenceBundleRecord, QSOStoryRecord
-from tests.unit.ai.stories.test_service import story_json
 from tests.unit.ai.stories.test_story_contract import evidence, provenance, story
 
 # A window far from any real data, so these tests never touch real stories.
@@ -35,7 +34,7 @@ def sessions() -> Iterator[Callable[[], Session]]:
         with factory() as session, session.begin():
             fingerprints = session.scalars(
                 select(QSOStoryRecord.bundle_fingerprint).where(
-                    QSOStoryRecord.template.in_(["qso_story@1", "qso_story@0"]),
+                    QSOStoryRecord.template.in_(["qso_story@1", "qso_story@2"]),
                     QSOStoryRecord.created_at < datetime(2000, 1, 1, tzinfo=UTC),
                 )
             ).all()
@@ -85,6 +84,22 @@ async def test_save_latest_and_get(sessions: Callable[[], Session]) -> None:
     assert await repository.latest("k" * 64, "qso_story@1", "claude-sonnet-5-5") is None
 
 
+async def test_latest_any_includes_unsettled_and_other_versions(
+    sessions: Callable[[], Session],
+) -> None:
+    repository = DatabaseStoryRepository(sessions)
+    settled = stored_story(old())
+    newest = stored_story(old(timedelta(hours=1)), headline="Unsettled, newer")
+    newest = newest.model_copy(
+        update={"provenance": newest.provenance.model_copy(update={"template": "qso_story@2"})}
+    )
+    await repository.save(settled, subject_key="k" * 64, settled=True)
+    await repository.save(newest, subject_key="k" * 64, settled=False)
+
+    assert await repository.latest_any("k" * 64) == newest
+    assert await repository.latest_any("j" * 64) is None
+
+
 async def test_bundles_are_stored_once(sessions: Callable[[], Session]) -> None:
     repository = DatabaseStoryRepository(sessions)
     one, two = stored_story(old()), stored_story(old(timedelta(minutes=5)))
@@ -105,33 +120,27 @@ async def test_bundles_are_stored_once(sessions: Callable[[], Session]) -> None:
     assert len(json.dumps(record.story)) < 2_000
 
 
-async def test_a_story_from_the_real_evidence_tables(sessions: Callable[[], Session]) -> None:
-    """Empty tables give a bundle of gaps; the pipeline still runs end to end."""
+async def test_no_recorded_evidence_shows_the_gaps_without_a_model_call(
+    sessions: Callable[[], Session],
+) -> None:
+    """Against the real evidence tables: an empty window gets evidence-only, for free."""
 
     target = EvidenceSubject(
         type="window", start_time=FAR_START, end_time=FAR_START + timedelta(hours=1), band="20m"
     )
-    thin = story_json(
-        sections=[
-            {"kind": "observation", "text": "No 20m reports were found.", "citations": []},
-            {"kind": "explanation", "text": "The evidence cannot explain it.", "citations": []},
-            {"kind": "context", "text": "Quiet hours happen.", "citations": []},
-        ],
-        confidence="low",
-        enough_evidence=False,
-    )
-    repository = DatabaseStoryRepository(sessions)
+    provider = MockLLMProvider()
     service = QSOStoryService(
-        model=GuardedModel(MockLLMProvider([thin]), MemorySpendLedger()),
+        model=GuardedModel(provider, MemorySpendLedger()),
         prompts=PromptLibrary.load(),
-        repository=repository,
+        repository=DatabaseStoryRepository(sessions),
         build_bundle=build_evidence,
         now=lambda: old(),
     )
 
     result = await service.story_for(target, visitor="v1")
 
-    assert result.story.evidence.items == ()
-    assert result.story.evidence.gaps
-    assert await repository.get(result.story.id) == result.story
-    assert (await service.story_for(target, visitor="v1")).cached
+    assert result.status == "unavailable"
+    assert result.reason == "insufficient_evidence"
+    assert result.evidence is not None
+    assert result.evidence.items == () and result.evidence.gaps
+    assert provider.requests == []

@@ -95,16 +95,19 @@ class GuardedModel:
         visitor: str,
         regeneration_of: str | None = None,
         checks: Sequence[OutputCheck] = (),
+        follow_up: bool = False,
     ) -> CompletionResponse:
         """One validated answer, or ``AIUnavailableError``.
 
         ``visitor`` identifies who asked (hashed by the API layer).
         ``regeneration_of`` names the story when a visitor asks for a new
         version of one; those are limited per story. ``checks`` are extra
-        output checks for this call, after the standard ones.
+        output checks for this call, after the standard ones. ``follow_up``
+        marks a further call within the same request (a revision): it is
+        charged to the budget like any call, but not to the rate limits again.
         """
 
-        blocked = self.limiter.check(visitor, regeneration_of)
+        blocked = None if follow_up else self.limiter.check(visitor, regeneration_of)
         if blocked is not None:
             limit, wait = blocked
             raise AIUnavailableError(
@@ -116,7 +119,8 @@ class GuardedModel:
             raise AIUnavailableError(
                 "misconfigured", f"no price is known for {self.provider.name}/{model}"
             )
-        self.limiter.record(visitor, regeneration_of)
+        if not follow_up:
+            self.limiter.record(visitor, regeneration_of)
 
         response = await self._attempts(request, price)
         for check in (*self.checks, *checks):

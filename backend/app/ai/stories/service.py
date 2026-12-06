@@ -1,4 +1,4 @@
-"""Generating QSO Stories (Phase 4 Story 4.2). See docs/architecture/QSO_Story_Contract.md.
+"""Generating QSO Stories (Phase 4 Stories 4.2, 4.3). See docs/architecture/QSO_Story_Contract.md.
 
 ``QSOStoryService.story_for(subject, visitor=...)``:
 
@@ -14,9 +14,16 @@
 Concurrent requests for the same story wait for one generation instead of
 each paying for their own. A regeneration always calls the model (and is
 limited per event by the guard); the new story is served from then on.
-Errors are left to the caller: ``SubjectNotFoundError`` for an unknown
-anomaly, ``AIUnavailableError`` when no story can be generated (Story 4.3
-adds fallbacks).
+Grounding (Story 4.3): every number, time and date in a new story must be in
+the evidence it cites. An ungrounded story gets one revision, pointing out
+what isn't in the evidence; if it is still ungrounded it is not stored.
+
+Fallbacks (Story 4.3): an empty bundle never calls the model. When no new
+story can be had (no evidence, budget spent, rate limited, provider down,
+rejected or ungrounded output), the newest stored story for the event is
+served, or failing that the evidence on its own, with a reason and a
+message safe to show. Only ``SubjectNotFoundError`` (an unknown anomaly)
+reaches the caller.
 """
 
 from __future__ import annotations
@@ -27,13 +34,17 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import lru_cache
+from typing import Literal
 
 from app.ai.evidence.models import EvidenceBundle, EvidenceSubject
 from app.ai.evidence.ranking import build_bundle
 from app.ai.evidence.retrieval import EvidenceRetriever
+from app.ai.guard.errors import AIUnavailableError
 from app.ai.guard.factory import get_guarded_model
 from app.ai.guard.guard import GuardedModel
 from app.ai.prompts.library import PromptLibrary, get_prompt_library
+from app.ai.providers.contracts import CompletionResponse, Message
+from app.ai.stories.grounding import ground, revision_request
 from app.ai.stories.models import QSOStory, StoryOutput, StoryProvenance, build_story, story_check
 from app.ai.stories.repository import DatabaseStoryRepository, StoryRepository
 from app.ai.stories.subjects import describe_subject, settles_at, subject_key
@@ -48,11 +59,54 @@ PURPOSE = "qso_story"
 BundleBuilder = Callable[[EvidenceSubject, datetime], EvidenceBundle]
 
 
+StoryStatus = Literal[
+    # A new story, generated for this request.
+    "generated",
+    # A stored story for this event, prompt version and model.
+    "cached",
+    # No new story could be had; the newest stored story for the event is
+    # served instead, even if unsettled or from another prompt version.
+    "previous",
+    # No story at all: the evidence is shown on its own.
+    "unavailable",
+]
+
+INSUFFICIENT_EVIDENCE = "There isn't enough recorded evidence to tell this event's story yet."
+UNGROUNDED = "The generated story didn't match its evidence, so it isn't shown."
+
+
 @dataclass(frozen=True)
 class StoryResult:
-    story: QSOStory
-    # Served from storage, without a model call.
-    cached: bool
+    status: StoryStatus
+    story: QSOStory | None = None
+    # For "unavailable": the evidence, to show without a story (ADR-004's
+    # Observed Evidence panel). None if it couldn't be built.
+    evidence: EvidenceBundle | None = None
+    # Why there is no new story: an AIUnavailableError reason,
+    # "insufficient_evidence" or "ungrounded". None when generated or cached.
+    reason: str | None = None
+    # Safe to show visitors.
+    message: str | None = None
+    retry_after_seconds: float | None = None
+
+    @property
+    def cached(self) -> bool:
+        return self.status == "cached"
+
+
+class _NoStory(Exception):
+    def __init__(
+        self,
+        reason: str,
+        message: str,
+        bundle: EvidenceBundle | None,
+        retry_after_seconds: float | None = None,
+    ) -> None:
+        super().__init__(reason)
+        self.reason = reason
+        self.message = message
+        self.bundle = bundle
+        self.retry_after_seconds = retry_after_seconds
 
 
 def _utcnow() -> datetime:
@@ -93,17 +147,39 @@ class QSOStoryService:
                 if not regenerate:
                     cached = await self._repository.latest(key, template_ref, model)
                     if cached is not None:
-                        return StoryResult(cached, cached=True)
-                story = await self._generate(
-                    subject, key, model=model, visitor=visitor, regenerate=regenerate
-                )
-                return StoryResult(story, cached=False)
+                        return StoryResult("cached", cached)
+                try:
+                    story = await self._generate(
+                        subject, key, model=model, visitor=visitor, regenerate=regenerate
+                    )
+                except _NoStory as missing:
+                    return await self._fallback(key, missing)
+                return StoryResult("generated", story)
         finally:
             lock, waiting = self._inflight[slot]
             if waiting == 1:
                 del self._inflight[slot]
             else:
                 self._inflight[slot] = (lock, waiting - 1)
+
+    async def _fallback(self, key: str, missing: _NoStory) -> StoryResult:
+        previous = await self._repository.latest_any(key)
+        logger.warning(
+            "QSO story not generated",
+            extra={
+                "operation": "qso_story",
+                "reason": missing.reason,
+                "fallback": "previous" if previous else "evidence",
+            },
+        )
+        return StoryResult(
+            "previous" if previous else "unavailable",
+            story=previous,
+            evidence=None if previous else missing.bundle,
+            reason=missing.reason,
+            message=missing.message,
+            retry_after_seconds=missing.retry_after_seconds,
+        )
 
     async def get(self, story_id: uuid.UUID) -> QSOStory | None:
         return await self._repository.get(story_id)
@@ -113,29 +189,75 @@ class QSOStoryService:
     ) -> QSOStory:
         built_at = self._now()
         bundle = await asyncio.to_thread(self._build_bundle, subject, built_at)
+        if not bundle.items:
+            # Nothing to cite: don't pay for a story that can only say so.
+            raise _NoStory("insufficient_evidence", INSUFFICIENT_EVIDENCE, bundle)
         rendered = self._prompts.render(
             PURPOSE, {"subject": describe_subject(subject), "evidence": bundle}
         )
-        response = await self._model.complete(
-            rendered.request,
-            visitor=visitor,
-            regeneration_of=key if regenerate else None,
-            checks=[story_check(bundle)],
-        )
+        request = rendered.request
+        checks = [story_check(bundle)]
+        responses: list[CompletionResponse] = []
+        try:
+            responses.append(
+                await self._model.complete(
+                    request,
+                    visitor=visitor,
+                    regeneration_of=key if regenerate else None,
+                    checks=checks,
+                )
+            )
+            output = StoryOutput.parse(responses[-1].text)
+            grounding = ground(output, bundle)
+            if not grounding.grounded:
+                # One revision, pointing out what isn't in the evidence.
+                logger.info(
+                    "QSO story revision requested",
+                    extra={"operation": "qso_story", "problems": grounding.problems},
+                )
+                revision = request.model_copy(
+                    update={
+                        "messages": (
+                            *request.messages,
+                            Message(role="assistant", content=responses[-1].text),
+                            Message(role="user", content=revision_request(grounding)),
+                        )
+                    }
+                )
+                responses.append(
+                    await self._model.complete(
+                        revision, visitor=visitor, checks=checks, follow_up=True
+                    )
+                )
+                output = StoryOutput.parse(responses[-1].text)
+                grounding = ground(output, bundle)
+        except AIUnavailableError as error:
+            raise _NoStory(
+                error.reason, error.user_message, bundle, error.retry_after_seconds
+            ) from error
+        if not grounding.grounded:
+            logger.warning(
+                "QSO story ungrounded after revision",
+                extra={"operation": "qso_story", "problems": grounding.problems},
+            )
+            raise _NoStory("ungrounded", UNGROUNDED, bundle)
+
         story = build_story(
-            StoryOutput.parse(response.text),
+            output,
             bundle,
             evidence_ids=rendered.evidence_ids,
+            sentence_citations=grounding.sentence_citations(),
             provenance=StoryProvenance(
                 template=str(rendered.template),
                 template_hash=rendered.content_hash,
                 bundle_fingerprint=bundle.fingerprint(),
-                provider=response.provider,
+                provider=responses[-1].provider,
                 # The model asked for, which is what stories are looked up by.
                 model=model,
-                request_id=response.request_id,
-                input_tokens=response.usage.input_tokens,
-                output_tokens=response.usage.output_tokens,
+                request_id=responses[-1].request_id,
+                # Every call this story took, including a revision.
+                input_tokens=sum(response.usage.input_tokens for response in responses),
+                output_tokens=sum(response.usage.output_tokens for response in responses),
                 generated_at=self._now(),
             ),
         )
@@ -150,6 +272,7 @@ class QSOStoryService:
                 "evidence_items": len(bundle.items),
                 "settled": settled,
                 "regenerated": regenerate,
+                "revised": len(responses) > 1,
             },
         )
         return story
