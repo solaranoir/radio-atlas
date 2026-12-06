@@ -12,6 +12,7 @@ from fastapi.exceptions import (
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.exc import OperationalError
 
+from app.ai.prompts.library import get_prompt_library
 from app.analytics.aggregation.runtime import run_aggregation_runtime
 from app.api.errors import (
     APIError,
@@ -32,6 +33,9 @@ from app.logging.logger import configure_logging
 async def lifespan(
     _app: FastAPI,
 ) -> AsyncIterator[None]:
+    # Fail the deploy, not a visitor's request, on a bad template or selection.
+    get_prompt_library()
+
     ingestion_task = (
         asyncio.create_task(run_ingestion_runtime(), name="radio-atlas-ingestion")
         if get_settings().radio_atlas_ingestion_enabled
