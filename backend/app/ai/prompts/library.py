@@ -40,7 +40,7 @@ def load_template(path: Path) -> PromptTemplate:
 
     try:
         template = PromptTemplate.model_validate(tomllib.loads(path.read_text("utf-8")))
-    except (tomllib.TOMLDecodeError, ValidationError) as error:
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError, ValidationError) as error:
         raise PromptLibraryError(f"{path}: {error}") from error
     expected = f"{path.parent.name}/{path.stem}"
     if f"{template.id}/v{template.version}" != expected:
