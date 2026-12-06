@@ -51,10 +51,26 @@ def format_datetime(value: datetime) -> str:
     return value.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def _timestamp(value: str) -> str | None:
+    """An ISO 8601 time (``kp_latest_at``) in the same form as the windows."""
+
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None or "T" not in value:
+        return None
+    return format_datetime(parsed)
+
+
 def _metric(metric: EvidenceMetric) -> str:
     value = metric.value
-    if isinstance(value, bool) or value is None or isinstance(value, str):
-        text = str(value).lower() if value is not None else "unknown"
+    if value is None:
+        text = "unknown"
+    elif isinstance(value, bool):
+        text = str(value).lower()
+    elif isinstance(value, str):
+        text = _timestamp(value) or value
     else:
         text = format_number(value)
     if metric.unit:

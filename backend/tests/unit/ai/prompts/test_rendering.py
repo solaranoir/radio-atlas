@@ -173,3 +173,26 @@ def test_number_formatting(value: float | int | Decimal, text: str) -> None:
 
 def test_fence_escapes() -> None:
     assert fence("n", "a < b & c > d") == '<data name="n">a &lt; b &amp; c &gt; d</data>'
+
+
+def test_metric_values_render_plainly() -> None:
+    metrics = [
+        {"name": "kp_latest_at", "value": "2026-11-20T14:40:00+00:00"},
+        {"name": "first_heard_at", "value": "2026-11-20T09:40:00-05:00"},
+        {"name": "severity", "value": "Major"},
+        {"name": "sporadic_e", "value": True},
+        {"name": "score", "value": None},
+        {"name": "snr_avg_db", "value": -19.5, "unit": "dB", "expected": -12.25},
+        {"name": "opening_strength", "value": 7.5e-05},
+    ]
+    item = solar_evidence() | {"metrics": metrics}
+
+    [values_line] = [
+        line for line in format_evidence(bundle([item])).splitlines() if "values:" in line
+    ]
+
+    assert values_line == (
+        "    values: kp_latest_at 2026-11-20T14:40:00Z; first_heard_at 2026-11-20T14:40:00Z; "
+        "severity Major; sporadic_e true; score unknown; "
+        "snr_avg_db -19.5 dB (expected -12.25); opening_strength 0.000075"
+    )

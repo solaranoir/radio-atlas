@@ -253,13 +253,14 @@ show visitors:
 
 A failed regeneration therefore serves the story the visitor already had.
 
-## What later stories add
+## Stories in this epic
 
 | Story | Adds |
 | --- | --- |
 | 4.2 | The service above: evidence, the subject line, rendering, the guarded call, storage, caching by event and regeneration |
 | 4.3 | Grounding, the revision, sentence tags and fallbacks (above) |
 | 4.4 | The API, with evidence expansion and regeneration |
+| 4.5 | Prompt assembly and end-to-end scenario tests (below) |
 
 ## Tests
 
@@ -293,6 +294,34 @@ regeneration is rate limited.
 `test_subjects.py` covers the subject line, callsign cleaning, subject keys
 and settle times. `tests/integration/ai/test_story_repository.py` checks
 storage on Postgres (newest settled story, lookup by template and model,
-bundles stored once, stories stored without their bundle) and one
-`latest_any` for fallbacks, and that an empty window in the real evidence
-tables gets evidence only, without a model call.
+bundles stored once, stories stored without their bundle, and `latest_any`
+for fallbacks), and that an empty window in the real evidence tables gets
+evidence only, without a model call.
+
+`test_prompt_assembly.py` (Story 4.5) checks the request the service sends
+the model: the selected template's system prompt, `max_tokens` and output
+schema; the event line first and the evidence in one fence; citation numbers
+in bundle order, matching the stored story's evidence ids; what wasn't found
+listed after the evidence; evidence text that can't close the fence or add
+numbered items; station names reduced in the event line; and the same
+request for the same event and evidence.
+
+`tests/integration/ai/test_story_scenarios.py` (Story 4.5) runs stories end
+to end on seeded scenarios with known numbers. Everything is real except the
+model, which is scripted to write from the evidence numbers in the prompt it
+receives:
+- **G4 storm blackout:** a grounded story from the real evidence engine,
+  sentence tags pointing at the items that hold each number, context drawing
+  on an uncited item, stored on Postgres and then served from storage.
+- **Drifted and misattributed numbers:** a rounded count and a real Kp value
+  cited to the wrong item are both named in the revision request; the
+  revised story is stored.
+- **Still ungrounded:** nothing is stored, and the evidence is returned.
+- **Evidence that contradicts a storm:** a drop with a quiet Kp. A story
+  claiming a storm is revised to say the evidence doesn't explain the drop,
+  with low confidence.
+- **Thin evidence:** two sparse hours, a flat baseline and no solar data.
+  The prompt lists what's missing, a high-confidence story is rejected and a
+  low-confidence one accepted.
+
+Running these scenarios against Claude is part of the evaluation run, #239.
