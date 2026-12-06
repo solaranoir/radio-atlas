@@ -103,6 +103,14 @@ class ForecastService:
         )
         through = data_through(request.as_of)
         inputs = await asyncio.to_thread(self._load, target, through - chosen.history, through)
+        if not inputs.activity:
+            # A band that isn't ingested, or a station never heard, has no
+            # rows at all: forecasting it "closed" with confidence would be wrong.
+            raise ForecastUnavailableError(
+                "no_history",
+                f"No reports for {target.label()} in the {chosen.history.days} days "
+                "before the forecast",
+            )
         forecast = await chosen.forecast(request, inputs)
         problems = check_forecast(request, forecast)
         if forecast.data_through > through:

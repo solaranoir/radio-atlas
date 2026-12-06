@@ -27,8 +27,15 @@ BAND = BandTarget(band="10m", mode="FT8")
 class History:
     """A loader serving fixed rows, recording what was asked for."""
 
-    def __init__(self, *rows: HourlyActivity, ingestion_start: datetime | None = None) -> None:
+    def __init__(
+        self,
+        *rows: HourlyActivity,
+        ingestion_start: datetime | None = None,
+        heard: bool = True,
+    ) -> None:
         self.rows = rows
+        # Some report shortly before as_of, unless the target was never heard.
+        self.heard = heard
         self.ingestion_start = ingestion_start
         self.calls: list[tuple[datetime, datetime]] = []
 
@@ -40,7 +47,14 @@ class History:
             target=target,
             history_start=start,
             data_through=through,
-            activity=[row for row in self.rows if start <= row.start < through],
+            activity=[
+                row
+                for row in (
+                    *self.rows,
+                    *([HourlyActivity(through - 2 * HOUR, 1, 1)] if self.heard else []),
+                )
+                if start <= row.start < through
+            ],
             ingestion_start=self.ingestion_start,
         )
 
@@ -180,3 +194,13 @@ def test_models_are_registered_under_their_own_names() -> None:
         "bands_only",
         "persistence",
     ]
+
+
+async def test_a_target_never_heard_is_refused_not_forecast_closed() -> None:
+    with pytest.raises(ForecastUnavailableError) as refused:
+        await service(History(heard=False)).forecast(
+            BandTarget(band="160m", mode="CW"), horizon_hours=3
+        )
+
+    assert refused.value.reason == "no_history"
+    assert str(refused.value) == "No reports for 160m CW in the 3 days before the forecast"

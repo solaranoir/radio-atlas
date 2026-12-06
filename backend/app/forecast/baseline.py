@@ -8,8 +8,8 @@ of history can't show a yearly cycle):
 - Opening probability: the weighted share of those hours that were open,
   shrunk towards 50% by ``prior_strength`` so a short history never gives
   0% or 100%.
-- Activity: the weighted median of their reports, with the 10th and 90th
-  percentiles as an 80% range.
+- Activity: the weighted median of their reports, with an order-statistic
+  range of the stated coverage (confidence.py).
 - Solar adjustment: when the latest Kp shows a geomagnetic disturbance
   (``disturbed_kp`` or more), past hours under the same conditions count
   ``kp_match_weight`` times as much, for forecast hours within
@@ -19,6 +19,7 @@ of history can't show a yearly cycle):
   from, and the forecast says so.
 
 Hours that weren't collected (outages) are skipped, not counted as closed.
+Confidence is scored from its drivers in confidence.py (Story 5.3).
 Every parameter is part of the version, as for anomaly baselines.
 """
 
@@ -31,13 +32,20 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
 
 from app.forecast.base import ForecastModel
+from app.forecast.confidence import (
+    HISTORY_HALF,
+    freshness_driver,
+    history_driver,
+    order_statistic_interval,
+    score_confidence,
+    solar_match_driver,
+)
 from app.forecast.inputs import ForecastInputs
 from app.forecast.models import (
     GRANULARITY,
     ActivityInterval,
-    ConfidenceLevel,
+    ConfidenceDriver,
     Forecast,
-    ForecastConfidence,
     ForecastHour,
     ForecastRequest,
 )
@@ -50,7 +58,7 @@ KP_MAX_AGE = timedelta(hours=3)
 
 @dataclass(frozen=True)
 class BaselineConfig:
-    label: str = "seasonal-baseline-v1"
+    label: str = "seasonal-baseline-v2"
     lookback_days: int = 28
     half_life_days: float = 7.0
     prior_strength: float = 1.0
@@ -60,6 +68,8 @@ class BaselineConfig:
     kp_match_lead_hours: int = 12
     # Fewer comparable hours than this: no activity range, low confidence.
     min_samples: int = 3
+    # Confidence (confidence.py): part of the version, since they change output.
+    history_half: float = HISTORY_HALF
 
     def fingerprint(self) -> str:
         payload = json.dumps(asdict(self), sort_keys=True)
@@ -93,13 +103,6 @@ def weighted_quantile(values: Sequence[float], weights: Sequence[float], q: floa
     return pairs[-1][0]
 
 
-def effective_samples(weights: Sequence[float]) -> float:
-    """Kish's effective sample size: how many equal-weight samples these are worth."""
-
-    squares = sum(weight * weight for weight in weights)
-    return sum(weights) ** 2 / squares if squares else 0.0
-
-
 class SeasonalBaselineModel(ForecastModel):
     name = "seasonal_baseline"
 
@@ -125,6 +128,7 @@ class SeasonalBaselineModel(ForecastModel):
                 f"{config.kp_match_weight:g} times as much."
             )
 
+        fresh = freshness_driver(inputs)
         hours: list[ForecastHour] = []
         matched_any = False
         for hour in request.hours():
@@ -133,7 +137,7 @@ class SeasonalBaselineModel(ForecastModel):
             )
             samples, matched = self._samples(request, inputs, hour, adjust)
             matched_any |= matched
-            hours.append(self._hour(hour, samples, adjust and not matched))
+            hours.append(self._hour(hour, samples, fresh=fresh, disturbed=adjust, matched=matched))
         if disturbed_now and not matched_any:
             notes.append(
                 "The history has no disturbed hours to learn from, so the forecast "
@@ -177,56 +181,58 @@ class SeasonalBaselineModel(ForecastModel):
             )
         return samples, matched
 
-    def _hour(self, hour: datetime, samples: list[Sample], unmatched: bool) -> ForecastHour:
+    def _hour(
+        self,
+        hour: datetime,
+        samples: list[Sample],
+        *,
+        fresh: ConfidenceDriver,
+        disturbed: bool,
+        matched: bool,
+    ) -> ForecastHour:
         config = self.config
         weights = [sample.weight for sample in samples]
         total = sum(weights)
         opened = sum(sample.weight for sample in samples if sample.open)
         probability = (opened + 0.5 * config.prior_strength) / (total + config.prior_strength)
-        n_eff = effective_samples(weights)
+        drivers = (
+            history_driver(weights, config.lookback_days, config.history_half),
+            fresh,
+            solar_match_driver(disturbed, matched),
+        )
         coverage = len(samples) / config.lookback_days
-        reasons: list[str] = []
-        if unmatched:
-            reasons.append("Kp is disturbed, but no past hour like this one was.")
         if len(samples) < config.min_samples:
-            reasons.append(
-                f"Only {len(samples)} comparable past hour(s); at least "
-                f"{config.min_samples} are needed for an activity range."
+            confidence = score_confidence(
+                drivers, history_hours=len(samples), coverage=coverage, quantified=False
             )
             return ForecastHour(
                 start=hour,
                 opening_probability=probability,
                 activity=None,
-                confidence=ForecastConfidence(
-                    level="low",
-                    score=0.0,
-                    history_hours=len(samples),
-                    coverage=coverage,
-                    reasons=tuple(reasons),
+                confidence=confidence.model_copy(
+                    update={
+                        "reasons": (
+                            f"Only {len(samples)} comparable past hour(s); at least "
+                            f"{config.min_samples} are needed for an activity range.",
+                            *confidence.reasons,
+                        )
+                    }
                 ),
             )
         reports = [float(sample.reports) for sample in samples]
-        tail = (1 - config.interval_coverage) / 2
-        level: ConfidenceLevel = "high" if n_eff >= 10 else "medium" if n_eff >= 5 else "low"
-        if level != "high":
-            reasons.append(f"History is worth about {n_eff:.0f} days of this hour.")
-        if coverage < 0.75:
-            reasons.append(f"Data for {coverage:.0%} of the last {config.lookback_days} days.")
-            level = "low" if level == "medium" else "medium" if level == "high" else level
+        expected = weighted_quantile(reports, weights, 0.5)
+        lower, upper, interval_coverage = order_statistic_interval(
+            reports, config.interval_coverage
+        )
         return ForecastHour(
             start=hour,
             opening_probability=probability,
             activity=ActivityInterval(
-                expected=weighted_quantile(reports, weights, 0.5),
-                lower=weighted_quantile(reports, weights, tail),
-                upper=weighted_quantile(reports, weights, 1 - tail),
-                coverage=config.interval_coverage,
+                expected=expected,
+                # Widening to include the recency-weighted median only adds coverage.
+                lower=min(lower, expected),
+                upper=max(upper, expected),
+                coverage=interval_coverage,
             ),
-            confidence=ForecastConfidence(
-                level=level,
-                score=min(1.0, n_eff / 20) * coverage,
-                history_hours=len(samples),
-                coverage=coverage,
-                reasons=tuple(reasons),
-            ),
+            confidence=score_confidence(drivers, history_hours=len(samples), coverage=coverage),
         )

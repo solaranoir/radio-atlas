@@ -6,12 +6,8 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from app.config import Settings
-from app.forecast.baseline import (
-    BaselineConfig,
-    SeasonalBaselineModel,
-    effective_samples,
-    weighted_quantile,
-)
+from app.forecast.baseline import BaselineConfig, SeasonalBaselineModel, weighted_quantile
+from app.forecast.confidence import effective_samples
 from app.forecast.inputs import ForecastInputs, SolarReading
 from app.forecast.models import BandTarget, Forecast, ForecastHour, ForecastRequest
 from app.forecast.outcomes import HourlyActivity
@@ -109,7 +105,8 @@ async def test_the_range_spreads_with_the_history() -> None:
     forecast = await run(lambda hour: (10 * (hour.day % 10 + 1), 5), horizon=1)
 
     activity = forecast.hours[0].activity
-    assert activity is not None and activity.coverage == 0.8
+    # 28 days: the 2nd smallest to 2nd largest covers 25/29 of outcomes.
+    assert activity is not None and activity.coverage == pytest.approx(25 / 29)
     assert activity.lower < activity.expected < activity.upper
     assert activity.lower >= 10 and activity.upper <= 100
 
@@ -126,8 +123,9 @@ async def test_outages_are_skipped_not_counted_as_closed() -> None:
     assert noon.opening_probability > 0.85
     assert noon.confidence.history_hours == 18
     assert noon.confidence.coverage == pytest.approx(18 / 28)
-    assert noon.confidence.level != "high"
-    assert any("Data for 64%" in r for r in noon.confidence.reasons)
+    assert noon.confidence.reasons[0] == "Based on 18 of the last 28 days of this hour."
+    full = at(await run(daytime), 14)
+    assert noon.confidence.score < full.confidence.score
 
 
 async def test_too_little_history_gives_no_range() -> None:
@@ -183,7 +181,7 @@ async def test_no_disturbed_history_means_no_adjustment_and_says_so() -> None:
     forecast = await run(daytime, solar=calm)
 
     assert any("no disturbed hours" in note for note in forecast.method_notes)
-    assert "no past hour like this one" in forecast.hours[0].confidence.reasons[0]
+    assert "the history has no hour like it" in forecast.hours[0].confidence.reasons[0]
     assert at(forecast, 14).opening_probability > 0.95
 
 
@@ -197,7 +195,7 @@ def test_versions_follow_the_parameters() -> None:
     default = SeasonalBaselineModel()
     tuned = SeasonalBaselineModel(BaselineConfig(half_life_days=14))
 
-    assert default.version.startswith("seasonal-baseline-v1.")
+    assert default.version.startswith("seasonal-baseline-v2.")
     assert default.version == SeasonalBaselineModel().version
     assert tuned.version != default.version
     assert default.info.version == default.version

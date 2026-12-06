@@ -129,12 +129,27 @@ class ActivityInterval(_Frozen):
         return self
 
 
+DriverName = Literal["history", "freshness", "solar_match"]
+
+
+class ConfidenceDriver(_Frozen):
+    """One thing that limits trust in a forecast hour (Story 5.3).
+
+    ``factor`` is 1 when it costs nothing; the score is the product of all
+    drivers' factors. ``detail`` says what was found, in words for visitors.
+    """
+
+    name: DriverName
+    factor: float = Field(ge=0, le=1)
+    detail: str
+
+
 class ForecastConfidence(_Frozen):
-    """How far to trust an hour's forecast, and why (Story 5.3 scores it).
+    """How far to trust an hour's forecast, and why (Story 5.3).
 
     ``level`` is what the UI shows. ``score`` orders forecasts within a
-    level. The other fields are the drivers: how much history the model had
-    for this hour, and short reasons for any downgrade.
+    level. ``drivers`` are what set the score; ``reasons`` are the details
+    of those that lowered it, the largest effect first.
     """
 
     level: ConfidenceLevel
@@ -143,6 +158,7 @@ class ForecastConfidence(_Frozen):
     # Of the comparable past hours the model looked at, the share with data.
     coverage: float | None = Field(default=None, ge=0, le=1)
     reasons: tuple[str, ...] = ()
+    drivers: tuple[ConfidenceDriver, ...] = ()
 
 
 class ForecastHour(_Frozen):
