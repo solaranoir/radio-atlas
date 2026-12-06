@@ -1,0 +1,4 @@
+# The template version each purpose uses (Phase 4 Story 3.2).
+# Override per purpose without a code change:
+#   RADIO_ATLAS_AI_PROMPTS="qso_story=qso_story@2"
+# The real templates arrive in Story 3.3.

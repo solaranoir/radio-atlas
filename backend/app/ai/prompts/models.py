@@ -29,7 +29,7 @@ VARIABLE_NAME = r"[a-z][a-z0-9_]{0,63}"
 
 # Anything that opens a placeholder.
 _OPENING = re.compile(r"\{\{")
-_PLACEHOLDER = re.compile(r"\{\{ *(" + VARIABLE_NAME + r") *\}\}")
+PLACEHOLDER = re.compile(r"\{\{ *(" + VARIABLE_NAME + r") *\}\}")
 _CLOSING = re.compile(r"\}\}")
 
 VariableType = Literal[
@@ -92,8 +92,8 @@ class OutputSpec(_Frozen):
 def placeholders(text: str) -> list[str]:
     """Variable names in ``text``, in order; malformed braces are an error."""
 
-    names = [match.group(1) for match in _PLACEHOLDER.finditer(text)]
-    stripped = _PLACEHOLDER.sub("", text)
+    names = [match.group(1) for match in PLACEHOLDER.finditer(text)]
+    stripped = PLACEHOLDER.sub("", text)
     if _OPENING.search(stripped) or _CLOSING.search(stripped):
         raise ValueError(
             "malformed placeholder: use {{ name }} with a declared lower-case name, "

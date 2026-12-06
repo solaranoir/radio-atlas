@@ -164,7 +164,7 @@ value, and values are never scanned for placeholders. So a value containing
 | `text` | A string our own code writes | As is. Refused if longer than `max_length` |
 | `data` | A string from outside: spot comments, station names, a visitor's note | `&`, `<` and `>` escaped, then wrapped in `<data name="...">...</data>`. Refused if longer than `max_length`, which is required |
 | `integer` | An `int` | Decimal digits |
-| `number` | A `float` or `Decimal` | Up to 6 significant digits; code rounds first if it means fewer |
+| `number` | An `int`, `float` or `Decimal` | Integers exactly; others to 6 significant digits, never in exponent form (`1234570`, `0.0000123457`). Code rounds first if it means fewer |
 | `datetime` | A timezone-aware `datetime` | Converted to UTC, ISO 8601 to the second, with `Z`: `2026-12-05T14:00:00Z`. A naive datetime is refused |
 | `evidence` | An `EvidenceBundle` | Numbered items, `[1]` to `[n]` in ranked order, each with its statement and values, inside one `<data name="evidence">` fence. Citations refer to these numbers |
 
@@ -184,9 +184,9 @@ checks are the second layer.
 
 A rendered template becomes one `CompletionRequest`:
 
-- `system`: the system text, stripped of the leading and trailing newline
-  that TOML's `"""` adds;
-- `messages`: one user message, the rendered user text, stripped the same way;
+- `system`: the system text, without leading and trailing whitespace (TOML's
+  `"""` adds a newline);
+- `messages`: one user message, the rendered user text, trimmed the same way;
 - `max_tokens`, `stop_sequences` and `model` from `[model]`;
 - `json_schema` from `[output]`;
 - `purpose` from the template.
@@ -215,25 +215,61 @@ prompts.
 
 ## Selecting a version
 
-`selection.toml` (Story 3.2) maps each purpose to the template version it
-uses:
+`selection.toml` maps each purpose to the template version it uses:
 
 ```toml
 qso_story = "qso_story@1"
 ```
 
 The setting `RADIO_ATLAS_AI_PROMPTS` overrides it per purpose without a
-code change, for example `qso_story=qso_story@2`. The application refuses to
-start if a selected version doesn't exist, doesn't serve that purpose, or
-doesn't match its locked hash. That way a bad selection fails at deploy
-instead of on a visitor's request.
+code change: comma-separated `purpose=id@version` pairs, for example
+`qso_story=qso_story@2`.
+
+The API loads the library at startup (`get_prompt_library()` in the app's
+lifespan) and refuses to start if:
+
+- a file is invalid, or its `id` and `version` don't match its path;
+- a version isn't in `templates.lock.json` (unreleased), or no longer matches
+  its locked hash (edited after release);
+- a locked version's file is gone (stored outputs may refer to it);
+- a selected version doesn't exist, or serves another purpose.
+
+So a bad template or selection fails the deploy, not a visitor's request.
+Only the API loads prompts; the worker never imports `app.ai`.
+
+## Releasing a version
+
+1. Add `templates/<id>/v<next>.toml`, with a `changes` note from version 2.
+2. Run `python -m app.ai.prompts.lock` (in the backend container). It adds the
+   hashes of new versions to `templates.lock.json`. It never rewrites a
+   released hash: if a released file was edited, it says so and exits with
+   an error, and the fix is to restore the file and add a new version.
+3. To use it, change `selection.toml`, or set `RADIO_ATLAS_AI_PROMPTS` to try
+   it without a code change.
+
+## Using a template
+
+```python
+from app.ai.prompts.library import get_prompt_library
+
+rendered = get_prompt_library().render(
+    "qso_story", {"band": "20m", "start": opening.start_time, "evidence": bundle}
+)
+response = await guarded_model.complete(rendered.request, visitor=visitor)
+# Store rendered.template, rendered.content_hash and the bundle fingerprint
+# with the story. Citation [n] is rendered.evidence_ids[n - 1].
+```
+
+Values that don't fit raise `PromptRenderError` before any model call: a
+missing required value, an unknown name, the wrong type, a naive datetime,
+or text over its `max_length`.
 
 ## What each story adds
 
 | Story | Adds |
 | --- | --- |
 | 3.1 | This design; the file format and its checks (`app/ai/prompts/models.py`) |
-| 3.2 | Loader, rendering by type, `selection.toml`, the `RADIO_ATLAS_AI_PROMPTS` override, `templates.lock.json` and the hash check |
+| 3.2 | Loader, rendering by type (`rendering.py`), the library with `selection.toml`, the `RADIO_ATLAS_AI_PROMPTS` override, `templates.lock.json` and the startup check (`library.py`), and the release tool (`lock.py`) |
 | 3.3 | The real templates and `Prompt_Catalog.md` |
 | 3.4 | Malformed-template tests, version resolution tests, snapshot tests of rendered prompts |
 
@@ -243,3 +279,10 @@ instead of on a visitor's request.
 the format rules: placeholder grammar, the static system prompt, declared and
 used variables, variable types and lengths, the `changes` note from version 2,
 output schemas, unknown fields, the content hash and template references.
+
+`test_rendering.py` renders the example to an exact request and checks
+determinism across time zones, fencing that outside text can't escape,
+single-pass substitution, missing and optional values, type checks, number
+formatting and evidence numbering. `test_library.py` checks loading,
+selection and the override, every startup failure, that formatting-only
+edits are not changes, the release tool, and that the shipped library loads.

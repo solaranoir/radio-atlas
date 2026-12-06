@@ -45,6 +45,9 @@ class Settings(BaseSettings):
     radio_atlas_ai_daily_budget_usd: Decimal = Field(default=Decimal("2.00"), ge=0)
     radio_atlas_ai_visitor_calls_per_hour: int = Field(default=10, gt=0)
     radio_atlas_ai_regenerations_per_day: int = Field(default=3, ge=0)
+    # Story 3.2: override the prompt template version per purpose, for
+    # example "qso_story=qso_story@2". Empty: app/ai/prompts/selection.toml.
+    radio_atlas_ai_prompts: str = ""
 
     @field_validator("radio_atlas_database_url", mode="before")
     @classmethod
