@@ -727,6 +727,60 @@ class AISpendDay(Base):
     )
 
 
+class EvidenceBundleRecord(Base):
+    """An evidence bundle a QSO Story was written from (Phase 4 Story 4.2).
+
+    Stored once per fingerprint, so regenerations of one event share it.
+    """
+
+    __tablename__ = "evidence_bundles"
+
+    fingerprint: Mapped[str] = mapped_column(String(64), primary_key=True)
+    bundle: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
+
+
+class QSOStoryRecord(Base):
+    """A generated QSO Story, kept permanently (ADR-011, Phase 4 Story 4.2).
+
+    Looked up by event (``subject_key``), template version and model; the
+    newest settled story is served instead of calling the model again.
+    """
+
+    __tablename__ = "qso_stories"
+    __table_args__ = (
+        Index(
+            "ix_qso_stories_lookup",
+            "subject_key",
+            "template",
+            "model",
+            "created_at",
+            postgresql_where=text("settled"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    subject_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    template: Mapped[str] = mapped_column(String(80), nullable=False)
+    model: Mapped[str] = mapped_column(String(100), nullable=False)
+    bundle_fingerprint: Mapped[str] = mapped_column(
+        String(64), ForeignKey("evidence_bundles.fingerprint"), nullable=False
+    )
+    # Evidence built after the window's rollups were final: safe to reuse.
+    settled: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    # The QSOStory without its evidence, which is in evidence_bundles.
+    story: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
+
+
 class ReplaySessionRecord(Base):
     __tablename__ = "replay_sessions"
 

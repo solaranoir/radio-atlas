@@ -275,6 +275,20 @@ def test_insufficient_evidence_may_leave_the_explanation_uncited() -> None:
     assert check_story(thin, evidence()) == []
 
 
+def test_an_empty_bundle_needs_no_citations() -> None:
+    nothing = parsed(
+        sections=sections(
+            ("observation", "No reports were found.", []),
+            ("explanation", "The evidence cannot explain it.", []),
+            ("context", OK, []),
+        ),
+        enough_evidence=False,
+        confidence="low",
+    )
+
+    assert check_story(nothing, bundle([])) == []
+
+
 def test_an_empty_bundle_can_only_say_so() -> None:
     empty = bundle([])
     claims = parsed(
