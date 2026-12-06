@@ -17,7 +17,7 @@ import hashlib
 import json
 import re
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from typing import Literal
 
@@ -50,7 +50,7 @@ STORY_SCHEMA_VERSION = "1"
 
 # A sentence ends at . ! or ? followed by space and a capital, digit or quote.
 # Decimals (14.074) and times (14:00) don't end sentences.
-_SENTENCE_END = re.compile(r"[.!?](?=\s+[A-Z0-9\"'(])")
+_SENTENCE_BREAK = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(])")
 
 
 class _Frozen(BaseModel):
@@ -93,11 +93,13 @@ class StoryContractError(ValueError):
         self.problems = tuple(problems)
 
 
-def sentence_count(text: str) -> int:
+def split_sentences(text: str) -> list[str]:
     stripped = text.strip()
-    if not stripped:
-        return 0
-    return len(_SENTENCE_END.findall(stripped)) + 1
+    return _SENTENCE_BREAK.split(stripped) if stripped else []
+
+
+def sentence_count(text: str) -> int:
+    return len(split_sentences(text))
 
 
 def check_story(output: StoryOutput, bundle: EvidenceBundle) -> list[str]:
@@ -174,11 +176,20 @@ def story_check(bundle: EvidenceBundle) -> Callable[[CompletionResponse], str | 
 # The stored story.
 
 
+class StorySentence(_Frozen):
+    """One sentence and the evidence that supports it (Story 4.3 grounding)."""
+
+    text: str = Field(min_length=1)
+    citations: tuple[str, ...]
+
+
 class StorySection(_Frozen):
     kind: SectionKind
     text: str = Field(min_length=1)
     # Evidence ids, in the order first cited; each is in the story's bundle.
     citations: tuple[str, ...]
+    # The text split into sentences, each tagged with its supporting evidence.
+    sentences: tuple[StorySentence, ...] = ()
 
 
 class StoryProvenance(_Frozen):
@@ -247,12 +258,15 @@ def build_story(
     *,
     evidence_ids: Sequence[str],
     provenance: StoryProvenance,
+    sentence_citations: Mapping[SectionKind, Sequence[tuple[str, Sequence[int]]]] | None = None,
 ) -> QSOStory:
     """The stored story; ``StoryContractError`` if ``output`` breaks the contract.
 
     ``evidence_ids`` is ``RenderedPrompt.evidence_ids``: citation ``n`` is
     ``evidence_ids[n - 1]``. It must match the bundle, so a story is never
     resolved against different evidence than it was shown.
+    ``sentence_citations`` tags each section's sentences with the evidence
+    numbers supporting them (from grounding).
     """
 
     if tuple(evidence_ids) != tuple(item.id for item in bundle.items):
@@ -267,6 +281,13 @@ def build_story(
             kind=section.kind,
             text=section.text.strip(),
             citations=tuple(dict.fromkeys(evidence_ids[n - 1] for n in section.citations)),
+            sentences=tuple(
+                StorySentence(
+                    text=text,
+                    citations=tuple(dict.fromkeys(evidence_ids[n - 1] for n in numbers)),
+                )
+                for text, numbers in (sentence_citations or {}).get(section.kind, ())
+            ),
         )
         for section in output.sections
     )

@@ -171,9 +171,8 @@ recent event generates a new story until its window settles.
 each paying for their own (one lock per event, template and model; the API
 runs as one instance).
 
-Errors are left to the caller: `SubjectNotFoundError` for an unknown anomaly,
-and `AIUnavailableError` when no story can be generated. Story 4.3 adds the
-fallbacks.
+Only `SubjectNotFoundError` (an unknown anomaly) reaches the caller; every
+other failure falls back (below).
 
 **Storage** (Render's database is capped at 30 GB). Stories live in
 `qso_stories`, with the story as JSON without its evidence, about 1.3 KB.
@@ -188,12 +187,78 @@ needn't be paid for again.
 `get_story_service()` builds the one service per process from settings,
 with the stored budget and story tables.
 
+## Grounding
+
+Story 4.3 (`app/ai/stories/grounding.py`). Every narrative claim must be
+traceable to evidence. The claims that can be checked without another model
+call are facts: numbers, times and dates. `ground(output, bundle)` checks
+that each section states only facts from its evidence:
+
+| Section | Facts may come from |
+| --- | --- |
+| `observation`, `explanation` | The items the section cites, and the event's own window |
+| `context` | Any item in the bundle, the event's window, and whole numbers 0 to 10 (general scales such as the Kp index's 0 to 9) |
+
+- An item's facts are the numbers, times and dates in its statement, its
+  metric values and expected values, and its window.
+- Numbers are compared as values (`7.0` is `7`, `41,230` is `41230`), and
+  signs are ignored ("fell by 11.4 dB" for `-11.4`).
+- Rounding is not allowed: the prompt forbids it, and "about 40,000" for
+  41,230 is the drift this exists to catch.
+- Band names (`20m`, `70cm`) are names, not measurements. Numbers inside
+  words (`FT8`, `G3`, callsigns) are skipped.
+
+Whether a named mechanism is really supported ("likely a geomagnetic storm")
+can't be checked this way. It is left to the prompt's rules and the
+evaluation harness (Epic 7).
+
+**Revision.** A story with ungrounded facts gets one revision. The
+conversation is sent back with the model's answer and a message listing
+each problem, for example `observation: 40000 not in the evidence it cites`,
+asking for a rewrite from the evidence in the same JSON shape. The revision
+is charged to the budget like any call, but not to the visitor's rate limit
+(it is part of the same request). A story still ungrounded after revision is
+not stored.
+
+**Sentence tags.** Grounding also tags every sentence with the evidence
+supporting it: the cited items (any bundle item, for `context`) whose facts
+appear in the sentence, or the section's citations for a sentence with no
+facts. Stored sections carry `sentences`, each with its text and evidence
+ids, so a claim can be traced to items and not just to its section. The
+API can show these as citation markers.
+
+## Fallbacks
+
+`story_for` always returns a `StoryResult`:
+
+| `status` | Meaning |
+| --- | --- |
+| `generated` | A new story, made for this request |
+| `cached` | A stored story for this event, prompt version and model |
+| `previous` | No new story could be had; the newest stored story for the event is served instead, even if unsettled or from an older prompt version |
+| `unavailable` | No story at all; `evidence` holds the bundle to show on its own (ADR-004's Observed Evidence panel) |
+
+For `previous` and `unavailable`, `reason` says why and `message` is safe to
+show visitors:
+
+| `reason` | When | Model called? |
+| --- | --- | --- |
+| `insufficient_evidence` | The bundle has no items | No |
+| `budget_exhausted` | The day's $2 is spent | No |
+| `rate_limited` | The visitor, or this event's regenerations, hit a limit (`retry_after_seconds` set) | No |
+| `provider_unavailable` | Timeouts, overload or server errors after retries | Yes |
+| `output_rejected`, `refused` | The answer broke the contract, failed safety checks, or was refused | Yes |
+| `ungrounded` | Still ungrounded after the revision | Yes, twice |
+| `misconfigured` | Credentials, an unknown model, an unpriced model | Maybe |
+
+A failed regeneration therefore serves the story the visitor already had.
+
 ## What later stories add
 
 | Story | Adds |
 | --- | --- |
 | 4.2 | The service above: evidence, the subject line, rendering, the guarded call, storage, caching by event and regeneration |
-| 4.3 | Grounding checks (numbers in the text must appear in what the section cites), retry on ungrounded claims, and the fallback when evidence is insufficient or the model is unavailable |
+| 4.3 | Grounding, the revision, sentence tags and fallbacks (above) |
 | 4.4 | The API, with evidence expansion and regeneration |
 
 ## Tests
@@ -216,8 +281,18 @@ storage:
 - concurrent requests sharing one generation;
 - rejected stories not being stored, and no locks left behind.
 
+`test_grounding.py` checks fact extraction (numbers with separators and
+signs, times, dates, band names and words skipped), grounded and tagged
+stories, facts missing from the cited evidence, facts from uncited items,
+the context rules, the event window, metric values and the revision message.
+`test_service.py` also covers sentence tags in stored stories, one revision
+then success, still ungrounded after revision, no model call for an empty
+bundle, and serving the previous story when the budget is spent or a
+regeneration is rate limited.
+
 `test_subjects.py` covers the subject line, callsign cleaning, subject keys
 and settle times. `tests/integration/ai/test_story_repository.py` checks
 storage on Postgres (newest settled story, lookup by template and model,
 bundles stored once, stories stored without their bundle) and one
-generation from the real evidence tables.
+`latest_any` for fallbacks, and that an empty window in the real evidence
+tables gets evidence only, without a model call.

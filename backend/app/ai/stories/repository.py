@@ -36,6 +36,10 @@ class StoryRepository(ABC):
         """The newest settled story for this event, template version and model."""
 
     @abstractmethod
+    async def latest_any(self, subject_key: str) -> QSOStory | None:
+        """The newest story for this event, settled or not, from any template or model."""
+
+    @abstractmethod
     async def get(self, story_id: uuid.UUID) -> QSOStory | None: ...
 
     @abstractmethod
@@ -60,6 +64,9 @@ class MemoryStoryRepository(StoryRepository):
                 return stored.story
         return None
 
+    async def latest_any(self, subject_key: str) -> QSOStory | None:
+        return next((s.story for s in reversed(self.stored) if s.subject_key == subject_key), None)
+
     async def get(self, story_id: uuid.UUID) -> QSOStory | None:
         return next((s.story for s in self.stored if s.story.id == story_id), None)
 
@@ -82,6 +89,9 @@ class DatabaseStoryRepository(StoryRepository):
     async def latest(self, subject_key: str, template: str, model: str) -> QSOStory | None:
         return await asyncio.to_thread(self._latest, subject_key, template, model)
 
+    async def latest_any(self, subject_key: str) -> QSOStory | None:
+        return await asyncio.to_thread(self._latest_any, subject_key)
+
     async def get(self, story_id: uuid.UUID) -> QSOStory | None:
         return await asyncio.to_thread(self._get, story_id)
 
@@ -103,6 +113,17 @@ class DatabaseStoryRepository(StoryRepository):
                 QSOStoryRecord.model == model,
                 QSOStoryRecord.settled,
             )
+            .order_by(QSOStoryRecord.created_at.desc())
+            .limit(1)
+        )
+        with self._session_factory() as session:
+            row = session.execute(statement).first()
+        return _from_records(row.story, row.bundle) if row else None
+
+    def _latest_any(self, subject_key: str) -> QSOStory | None:
+        statement = (
+            self._select()
+            .where(QSOStoryRecord.subject_key == subject_key)
             .order_by(QSOStoryRecord.created_at.desc())
             .limit(1)
         )

@@ -54,6 +54,16 @@ Citation `n` is evidence item `n` in the prompt: `RenderedPrompt.evidence_ids[n 
 - **Cost (ADR-011).** `max_tokens` is 2,000. Claude Haiku 5.5 thinks before answering at the configured effort (default `low`), and thinking counts toward `max_tokens`; a story itself is about 300 tokens. A full 40-item bundle renders to about 12,000 characters, roughly 3,000 input tokens (the guard's cautious estimate is about 4,250). The guard's worst-case charge is about $0.0015 per attempt, so the $2 budget covers at least 1,300 attempts a day, and more once charges are settled to real usage.
 - **Untested against the live API.** Whether Haiku 5.5 follows this prompt well is measured in the paid run (#239) and by the evaluation harness (Epic 7).
 
+### Revision message
+
+When a story states facts that aren't in the evidence it cites, the service
+sends one follow-up in the same conversation (`REVISION_REQUEST` in
+`app/ai/stories/grounding.py`). It lists each problem and asks for a rewrite
+using only numbers, times and dates from the evidence, citing every item a
+section relies on, in the same JSON shape. It is not a separate template:
+it carries no data of its own beyond the problem list, and it is covered by
+the service tests. See [QSO Story Contract](QSO_Story_Contract.md#grounding).
+
 ### Known limitations
 
 - The prompt asks for "at most 12 words" and "one to three sentences"; the model may miss these, and the checks in Epic 4 reject rather than repair.
