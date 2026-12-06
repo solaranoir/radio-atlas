@@ -3,7 +3,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
@@ -48,6 +48,13 @@ class Settings(BaseSettings):
     # Story 3.2: override the prompt template version per purpose, for
     # example "qso_story=qso_story@2". Empty: app/ai/prompts/selection.toml.
     radio_atlas_ai_prompts: str = ""
+    # Story 4.4: the QSO Story API. Off until the provider and budget are
+    # ready for visitors. Visitors are identified by a salted hash of their
+    # IP address, never stored raw; without a salt, story requests are refused.
+    radio_atlas_qso_stories_enabled: bool = False
+    radio_atlas_visitor_hash_salt: SecretStr | None = Field(default=None, min_length=16)
+    # Proxies in front of the API that append to X-Forwarded-For (Render: 1).
+    radio_atlas_trusted_proxy_hops: int = Field(default=1, ge=0)
 
     @field_validator("radio_atlas_database_url", mode="before")
     @classmethod

@@ -9,6 +9,8 @@ from datetime import datetime, time, timedelta
 
 from app.ai.evidence.models import EvidenceSubject
 from app.ai.evidence.retrieval import MAX_HOURLY_WINDOW
+from app.analytics.anomalies.models import DimensionKey
+from app.infrastructure.database.models import AnomalyEvent
 
 # When a window's rollups are final (app/analytics/aggregation/scheduler.py):
 # the hourly rollup runs 15 minutes past each hour, and the daily rollup at
@@ -24,6 +26,24 @@ def subject_key(subject: EvidenceSubject) -> str:
 
     payload = subject.model_dump(mode="json", exclude_none=True)
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+
+
+def subject_for_anomaly(event: AnomalyEvent) -> EvidenceSubject:
+    """The subject for a stored anomaly: its bucket, and its band and mode or station."""
+
+    dimension = DimensionKey.parse(event.dimension_type, event.dimension_key)
+    scope: dict[str, str | None] = {}
+    if dimension.dimension_type == "band":
+        scope = {"band": dimension.primary, "mode": dimension.secondary}
+    elif dimension.dimension_type == "station":
+        scope = {"callsign": dimension.primary}
+    return EvidenceSubject(
+        type="anomaly",
+        anomaly_id=event.id,
+        start_time=event.bucket_start,
+        end_time=event.bucket_end,
+        **scope,
+    )
 
 
 def _ceil(moment: datetime, step: timedelta) -> datetime:

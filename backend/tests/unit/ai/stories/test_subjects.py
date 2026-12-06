@@ -5,7 +5,13 @@ from typing import Any
 import pytest
 
 from app.ai.evidence.models import EvidenceSubject
-from app.ai.stories.subjects import describe_subject, settles_at, subject_key
+from app.ai.stories.subjects import (
+    describe_subject,
+    settles_at,
+    subject_for_anomaly,
+    subject_key,
+)
+from app.infrastructure.database.models import AnomalyEvent
 
 START = datetime(2026, 11, 20, 14, tzinfo=UTC)
 
@@ -82,3 +88,30 @@ def test_subject_keys_identify_the_event() -> None:
 )
 def test_settles_at(end: datetime, settled: datetime) -> None:
     assert settles_at(subject(end_time=end)) == settled
+
+
+@pytest.mark.parametrize(
+    ("dimension_type", "dimension_key", "scope"),
+    [
+        ("band", "band=20m|mode=FT8", {"band": "20m", "mode": "FT8"}),
+        ("station", "callsign=G4XYZ|direction=sender", {"callsign": "G4XYZ"}),
+        ("solar", "observation_type=kp_index", {}),
+    ],
+)
+def test_subjects_for_anomalies(
+    dimension_type: str, dimension_key: str, scope: dict[str, str]
+) -> None:
+    event = AnomalyEvent(
+        id=uuid.uuid4(),
+        bucket_start=START,
+        bucket_end=START + timedelta(hours=1),
+        dimension_type=dimension_type,
+        dimension_key=dimension_key,
+    )
+
+    subject = subject_for_anomaly(event)
+
+    assert subject.type == "anomaly" and subject.anomaly_id == event.id
+    assert (subject.start_time, subject.end_time) == (START, START + timedelta(hours=1))
+    for field in ("band", "mode", "callsign"):
+        assert getattr(subject, field) == scope.get(field)
