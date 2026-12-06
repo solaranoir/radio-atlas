@@ -244,8 +244,19 @@ Only the API loads prompts; the worker never imports `app.ai`.
    hashes of new versions to `templates.lock.json`. It never rewrites a
    released hash: if a released file was edited, it says so and exits with
    an error, and the fix is to restore the file and add a new version.
-3. To use it, change `selection.toml`, or set `RADIO_ATLAS_AI_PROMPTS` to try
+3. Add example values for a new template id to `VALUES` in
+   `tests/unit/ai/prompts/test_snapshots.py`, run that test once to write
+   `snapshots/<id>@<version>.json`, review the rendered prompt, and commit it.
+4. Add the version to [Prompt Catalog](Prompt_Catalog.md) with its hash
+   (a test checks this).
+5. To use it, change `selection.toml`, or set `RADIO_ATLAS_AI_PROMPTS` to try
    it without a code change.
+
+Snapshots also guard released versions against changes in rendering code:
+the lock hash covers the file, but not how evidence or numbers are
+formatted. If a rendering change is intended, regenerate with
+`UPDATE_PROMPT_SNAPSHOTS=1` and explain in the PR why released prompts
+change.
 
 ## Using a template
 
@@ -286,3 +297,12 @@ single-pass substitution, missing and optional values, type checks, number
 formatting and evidence numbering. `test_library.py` checks loading,
 selection and the override, every startup failure, that formatting-only
 edits are not changes, the release tool, and that the shipped library loads.
+
+Story 3.4 adds `test_snapshots.py` (every shipped version rendered and
+compared with its stored snapshot, including the request fingerprint),
+`test_interpolation.py` (placement, values inserted literally, including
+regex replacement syntax, Unicode and braces, trimming, length limits, empty
+versus missing values), `test_malformed_templates.py` (each broken file fails
+naming its path and reason) and `test_version_resolution.py` (several
+templates and purposes, versions as numbers, overrides changing one purpose,
+switching template or rolling back, bad or missing selection and lock files).
