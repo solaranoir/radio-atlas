@@ -55,6 +55,9 @@ class Settings(BaseSettings):
     radio_atlas_visitor_hash_salt: SecretStr | None = Field(default=None, min_length=16)
     # Proxies in front of the API that append to X-Forwarded-For (Render: 1).
     radio_atlas_trusted_proxy_hops: int = Field(default=1, ge=0)
+    # Phase 4 Epic 5: the forecast model used when a request names none
+    # (docs/architecture/Forecast_Engine.md).
+    radio_atlas_forecast_model: Literal["seasonal_baseline", "persistence"] = "seasonal_baseline"
 
     @field_validator("radio_atlas_database_url", mode="before")
     @classmethod
