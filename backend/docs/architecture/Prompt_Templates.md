@@ -166,7 +166,7 @@ value, and values are never scanned for placeholders. So a value containing
 | `integer` | An `int` | Decimal digits |
 | `number` | An `int`, `float` or `Decimal` | Integers exactly; others to 6 significant digits, never in exponent form (`1234570`, `0.0000123457`). Code rounds first if it means fewer |
 | `datetime` | A timezone-aware `datetime` | Converted to UTC, ISO 8601 to the second, with `Z`: `2026-12-05T14:00:00Z`. A naive datetime is refused |
-| `evidence` | An `EvidenceBundle` | Numbered items, `[1]` to `[n]` in ranked order, each with its statement and values, inside one `<data name="evidence">` fence. Citations refer to these numbers |
+| `evidence` | An `EvidenceBundle` | Numbered items, `[1]` to `[n]` in ranked order, each with its statement, window, values and confidence, inside one `<data name="evidence">` fence. Values are formatted like the types above: numbers as `number`, timestamps as `datetime`, `true`/`false`, other text as given, and `unknown` when missing. Citations refer to these numbers |
 
 Values are long only where the type allows: values that are too long are
 refused, never cut, because cutting could change their meaning.
