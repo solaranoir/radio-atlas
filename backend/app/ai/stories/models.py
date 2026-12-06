@@ -31,8 +31,9 @@ Confidence = Literal["high", "medium", "low"]
 
 # The order sections appear in, and are required in.
 SECTION_ORDER: tuple[SectionKind, ...] = ("observation", "explanation", "context")
-# Sections that must cite at least one item. The explanation is exempt when
-# the model says the evidence isn't enough: it then says what is missing.
+# Sections that must cite at least one item, when there is evidence to cite.
+# The explanation is also exempt when the model says the evidence isn't
+# enough: it then says what is missing.
 CITATION_REQUIRED: frozenset[SectionKind] = frozenset({"observation", "explanation"})
 
 # The prompt asks for less (12 words, 1-3 sentences). Checks are looser so a
@@ -136,7 +137,7 @@ def check_story(output: StoryOutput, bundle: EvidenceBundle) -> list[str]:
                 if count
                 else f"{name} cites {', '.join(map(str, unknown))}, but there is no evidence"
             )
-        exempt = section.kind == "explanation" and not output.enough_evidence
+        exempt = not count or (section.kind == "explanation" and not output.enough_evidence)
         if section.kind in CITATION_REQUIRED and not section.citations and not exempt:
             problems.append(f"{name} cites no evidence")
         cited_levels += [

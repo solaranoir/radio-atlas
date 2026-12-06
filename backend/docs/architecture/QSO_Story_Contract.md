@@ -57,8 +57,8 @@ Each section has its `text` and its `citations`.
 
 | Section | Must cite |
 | --- | --- |
-| `observation` | At least one item: it reports measurements |
-| `explanation` | At least one item, unless `enough_evidence` is false; it then says what is missing |
+| `observation` | At least one item: it reports measurements. Exempt when the bundle is empty; it then says nothing was found |
+| `explanation` | At least one item, unless `enough_evidence` is false or the bundle is empty; it then says what is missing |
 | `context` | Optional: it may only explain general concepts, which need no citation |
 
 - The model cites by the numbers shown in the prompt, `1` to `n`. A number
@@ -126,11 +126,73 @@ same key would get a story from the same prompt and the same facts, so
 Story 4.2 serves the cached story instead of paying again. A change to the
 prompt version, the evidence or the model makes a new key.
 
+## Generating and caching
+
+Story 4.2 (`app/ai/stories/service.py`). `QSOStoryService.story_for(subject,
+visitor=..., regenerate=False)` returns the story and whether it was served
+from storage:
+
+1. **Look up.** The newest settled story for the event (`subject_key`, a
+   hash of the subject), the selected template version and the model. A hit
+   is served without touching the evidence tables or the model.
+2. **Build the evidence** (`build_evidence`: Epic 1's retriever and ranking)
+   and describe the event in one line (`describe_subject`, for example
+   `20m FT8 activity anomaly, 2026-11-20 14:00 to 15:00 UTC`). Callsigns in
+   the line are reduced to letters, digits and `/`, at most 16 characters,
+   because they come from public reports.
+3. **Render** the selected `qso_story` template.
+4. **Call the guarded model** with `story_check(bundle)`. The guard enforces
+   the budget, rate limits, retries and safety checks, so a story that
+   breaks the contract is never stored.
+5. **Build and store** the `QSOStory`.
+
+The cache key is the event, not the evidence fingerprint, as the cost
+decision for this story says: checking the fingerprint would mean running
+the evidence queries on every request against the 0.1-CPU database.
+`provenance.cache_key` still records exactly which prompt, evidence and model
+made each story.
+
+**Settled stories.** Rollups for a recent window are still being written,
+so a story about it may rest on incomplete facts. A story is *settled* when
+its evidence was built after `settles_at(subject)`:
+
+- windows up to 48 hours (hourly rollups): 75 minutes after the hour the
+  window ends in, past the hourly rollup at :15;
+- longer windows (daily rollups): 02:30 UTC the day after the day the window
+  ends in, past the second daily rebuild at 02:00.
+
+Every story is stored, but only settled stories are reused. A request for a
+recent event generates a new story until its window settles.
+
+**Regeneration** always calls the model, is limited per event by the guard
+(default 3 a day), and the new story is served from then on.
+
+**Concurrent requests** for the same story wait for one generation instead of
+each paying for their own (one lock per event, template and model; the API
+runs as one instance).
+
+Errors are left to the caller: `SubjectNotFoundError` for an unknown anomaly,
+and `AIUnavailableError` when no story can be generated. Story 4.3 adds the
+fallbacks.
+
+**Storage** (Render's database is capped at 30 GB). Stories live in
+`qso_stories`, with the story as JSON without its evidence, about 1.3 KB.
+Evidence bundles live once per fingerprint in `evidence_bundles`, so
+regenerations of one event share one. A full 40-item bundle is about 37 KB
+of JSON, which Postgres compresses on disk to an estimated 4–10 KB. The daily
+budget caps generations at about 1,300 a day, so storage grows by at most
+about 15 MB a day (about 5 GB a year) even if every call were a new story;
+real use is far below that. Nothing is deleted: stories are kept so they
+needn't be paid for again.
+
+`get_story_service()` builds the one service per process from settings,
+with the stored budget and story tables.
+
 ## What later stories add
 
 | Story | Adds |
 | --- | --- |
-| 4.2 | Building the bundle and subject line, rendering, calling the guard with `story_check`, storing stories and serving cached ones by `cache_key` |
+| 4.2 | The service above: evidence, the subject line, rendering, the guarded call, storage, caching by event and regeneration |
 | 4.3 | Grounding checks (numbers in the text must appear in what the section cites), retry on ungrounded claims, and the fallback when evidence is insufficient or the model is unavailable |
 | 4.4 | The API, with evidence expansion and regeneration |
 
@@ -143,3 +205,19 @@ de-duplication, the round trip through JSON, refusal to resolve against
 other evidence, every structure rule, confidence against cited evidence,
 the insufficient-evidence and empty-bundle cases, sentence counting, use as
 a guard check, the cache key, and provenance validation.
+
+`test_service.py` runs the service with a scripted model and in-memory
+storage:
+- generation and storage, and the prompt it sends;
+- serving stored stories without evidence or model calls;
+- unsettled stories not being reused;
+- cache misses on a new template version or model;
+- regeneration and its per-event limit;
+- concurrent requests sharing one generation;
+- rejected stories not being stored, and no locks left behind.
+
+`test_subjects.py` covers the subject line, callsign cleaning, subject keys
+and settle times. `tests/integration/ai/test_story_repository.py` checks
+storage on Postgres (newest settled story, lookup by template and model,
+bundles stored once, stories stored without their bundle) and one
+generation from the real evidence tables.
