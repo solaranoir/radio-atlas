@@ -40,6 +40,9 @@ def test_band_history_is_the_target_window_only(db_session: Session) -> None:
         ("solar_flux", 150.0),
     ]
     assert inputs.ingestion_start == through - 25 * HOUR
+    # Collected: hours any band had a rollup. The 10m CW and 15m rows count.
+    assert inputs.collected == frozenset({through - 2 * HOUR, through - HOUR})
+    assert inputs.known(through - HOUR) and not inputs.known(through - 3 * HOUR)
 
 
 def test_station_history(db_session: Session) -> None:

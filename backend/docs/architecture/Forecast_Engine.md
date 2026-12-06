@@ -50,9 +50,12 @@ flux readings in `[history_start, data_through)`:
   Hourly rollups are built at 15 minutes past each hour for the hour
   before, so at 10:20 data runs through 10:00, and at 10:10 through 09:00.
 - `history_start` is `data_through` minus the model's declared `history`.
-- An hour with no rollup row had no reports. Hours before `ingestion_start`
-  (the first rollup on record) weren't collected at all: models treat them
-  as unknown, not as closed.
+- An hour with no rollup row for the target had no reports, provided the
+  hour was collected. `collected` is the set of hours in which any band had
+  a rollup: 20m FT8 is never silent while ingestion runs, so an hour with
+  no rollups at all was an outage (such as 2026-11-30 to 12-03), not a
+  quiet hour. Hours not collected are unknown, and models skip them rather
+  than count them as closed.
 
 ## The forecast
 
@@ -135,14 +138,73 @@ never shown. A request no model can answer raises
 | Model | Version | Story | Purpose |
 | --- | --- | --- | --- |
 | `persistence` | `persistence-v1` | 5.1 | Reference only: each hour repeats the same hour on the latest day already seen. Probabilities are 0 or 1, and confidence is always low |
-| Baseline statistical | | 5.2 | Seasonal and diurnal patterns from the rollups, adjusted for solar conditions. It becomes the default |
+| `seasonal_baseline` | `seasonal-baseline-v1.<fingerprint>` | 5.2 | The default: the same hour over recent weeks, adjusted for geomagnetic disturbance (below) |
 
 Persistence is the standard yardstick for forecasts. Radio activity follows
 the day, so "same as yesterday" is a fair guess with no idea of its own
 uncertainty. Backtests (5.4) report each model's skill against it; a model
-that doesn't beat persistence isn't worth showing. The service uses it
-until 5.2 ships, and nothing calls the service yet: the forecast API is
-Epic 6.
+that doesn't beat persistence isn't worth showing.
+
+`RADIO_ATLAS_FORECAST_MODEL` picks the default model (`seasonal_baseline`,
+or `persistence`). Requests can name either. Nothing calls the service yet:
+the forecast API is Epic 6.
+
+### The baseline statistical model
+
+Story 5.2, `app/forecast/baseline.py`. For each forecast hour:
+
+1. **Diurnal pattern.** It takes the same hour of day on each of the last
+   28 days. Bands open and close with the Sun, so the same hour on other
+   days is the best guide to this one.
+2. **Seasonal drift.** Recent days count more: a day's weight halves every
+   7 days. Openings shift with the season, and recency follows the shift.
+   Rollups go back only to early November 2026, so a yearly cycle can't be
+   learned yet. Weekday effects (contest weekends) are left out too, with
+   only four samples of each weekday.
+3. **Opening probability.** The weighted share of those hours that were
+   open, shrunk towards 50% as if one more hour had been half open. A
+   short history never gives 0% or 100%.
+4. **Activity.** The weighted median of their reports, with the 10th and
+   90th percentiles as the 80% range. Hours without reports count as 0.
+5. **Solar adjustment.** If the latest Kp (at most 3 hours old) is 5 or
+   more, a geomagnetic storm, then for the next 12 hours, past hours that
+   were also disturbed count 4 times as much. Storms rarely last longer
+   than that.
+   - The effect comes from what those hours showed; nothing assumes how a
+     storm acts on a band.
+   - If no past hour was disturbed, there's nothing to learn from. The
+     forecast says so in its notes and its hours' reasons, and assumes
+     quiet conditions.
+
+Hours that weren't collected are skipped. With fewer than 3 comparable
+hours, an hour gets a probability but no activity range, and low confidence.
+
+**Confidence, for now.** The level comes from the effective number of
+days behind the hour (Kish's effective sample size of the weights):
+- **high:** 10 or more;
+- **medium:** 5 or more;
+- **low:** otherwise.
+
+It drops a level when under 75% of the 28 days have data. Story 5.3
+replaces this with calibrated scoring.
+
+**Versioning.** Every parameter is in `BaselineConfig`. The version is
+`seasonal-baseline-v1` plus a fingerprint of all of them, as for anomaly
+baselines, so a tuned model is never mistaken for the original.
+
+| Parameter | Default |
+| --- | --- |
+| `lookback_days` | 28 |
+| `half_life_days` | 7 |
+| `prior_strength` | 1 (one half-open hour) |
+| `interval_coverage` | 0.8 |
+| `disturbed_kp` | 5 (G1 storm) |
+| `kp_match_weight` | 4 |
+| `kp_match_lead_hours` | 12 |
+| `min_samples` | 3 |
+
+These are first choices, not tuned values. Backtests (5.4) measure them
+against persistence before any is changed.
 
 ## Tests
 
@@ -163,6 +225,16 @@ Epic 6.
 - **Refusals:** the service refusing broken forecasts and requests a model
   can't answer.
 
+`test_baseline.py` covers the baseline model:
+- **Patterns:** the diurnal pattern, recency weighting (against the exact
+  expected value) and the spread of the range.
+- **Missing data:** outage hours skipped rather than counted as closed, and
+  too little history.
+- **Solar adjustment:** a disturbed field favouring past disturbed hours
+  for 12 hours only, and no disturbed history (noted, not adjusted).
+- **Bookkeeping:** versions that follow the parameters, the weighted
+  statistics, and the default-model setting.
+
 `tests/integration/forecast/test_forecast_history.py` loads inputs from
 Postgres: only the target's band, mode or station, only the window, nothing
-from after `data_through`.
+from after `data_through`, and the collected hours.

@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from app.forecast.inputs import ForecastInputs
+from app.forecast.inputs import ForecastInputs, SolarReading
 from app.forecast.models import (
     MAX_HORIZON_HOURS,
     ActivityInterval,
@@ -245,3 +245,25 @@ def test_inputs_refuse_data_from_outside_the_window() -> None:
 
     with pytest.raises(ValueError, match="outside the history window"):
         ForecastInputs(BAND, start, through, activity=[HourlyActivity(through, 1, 1)])
+
+
+def test_inputs_skip_outage_hours_and_find_recent_solar_readings() -> None:
+    start = datetime(2026, 12, 3, tzinfo=UTC)
+    through = datetime(2026, 12, 6, 9, tzinfo=UTC)
+    readings = [
+        SolarReading(through - 5 * HOUR, "kp_index", 3.0),
+        SolarReading(through - 2 * HOUR, "kp_index", 5.33),
+        SolarReading(through - HOUR, "solar_flux", 150.0),
+    ]
+    inputs = ForecastInputs(
+        BAND,
+        start,
+        through,
+        solar=readings,
+        collected=frozenset({through - HOUR}),
+    )
+
+    assert inputs.known(through - HOUR) and not inputs.known(through - 2 * HOUR)
+    assert inputs.latest_solar("kp_index", through, timedelta(hours=3)) == readings[1]
+    assert inputs.latest_solar("kp_index", through - 3 * HOUR, timedelta(hours=1)) is None
+    assert inputs.latest_solar("kp_index", through - 3 * HOUR, timedelta(hours=3)) == readings[0]

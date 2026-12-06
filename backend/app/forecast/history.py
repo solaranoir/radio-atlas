@@ -74,6 +74,16 @@ def load_inputs(
         )
         .order_by(SolarCondition.observed_at)
     ).all()
+    # 20m FT8 is never silent while ingestion runs: an hour with no rollup
+    # for any band was an outage, not a quiet hour.
+    collected = session.scalars(
+        select(AnalyticsBandHourly.bucket_start)
+        .where(
+            AnalyticsBandHourly.bucket_start >= history_start,
+            AnalyticsBandHourly.bucket_start < data_through,
+        )
+        .distinct()
+    ).all()
     return ForecastInputs(
         target=target,
         history_start=history_start,
@@ -81,4 +91,5 @@ def load_inputs(
         activity=activity,
         solar=[SolarReading(at, kind, float(value)) for at, kind, value in solar],
         ingestion_start=first,
+        collected=frozenset(collected),
     )

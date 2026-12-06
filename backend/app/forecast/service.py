@@ -14,7 +14,9 @@ from datetime import UTC, datetime
 from functools import lru_cache
 
 from app.analytics.aggregation.scheduler import HOURLY_RUN_OFFSET
+from app.config import get_settings
 from app.forecast.base import ForecastModel, ForecastUnavailableError
+from app.forecast.baseline import SeasonalBaselineModel
 from app.forecast.history import load_inputs
 from app.forecast.inputs import ForecastInputs
 from app.forecast.models import (
@@ -123,10 +125,15 @@ def load_from_database(
         return load_inputs(session, target, history_start, through)
 
 
+def default_models() -> dict[str, ForecastModel]:
+    models: list[ForecastModel] = [SeasonalBaselineModel(), PersistenceModel()]
+    return {model.name: model for model in models}
+
+
 @lru_cache
 def get_forecast_service() -> ForecastService:
-    # Story 5.2 adds the baseline statistical model and makes it the default.
-    persistence = PersistenceModel()
     return ForecastService(
-        {persistence.name: persistence}, default=persistence.name, load=load_from_database
+        default_models(),
+        default=get_settings().radio_atlas_forecast_model,
+        load=load_from_database,
     )
