@@ -10,7 +10,8 @@
 | Frontend AI features (forecasts, QSO Story panel) | [`AI_Frontend_Test_Plan.md`](./AI_Frontend_Test_Plan.md) |
 
 Performance: [`Load_Test_Baselines.md`](./Load_Test_Baselines.md) (Story 8.3 load
-tests at Render's plan limits, with results and how to rerun them).
+tests at Render's plan limits, with results and how to rerun them). AI features under load: [`AI_Load_Test.md`](./AI_Load_Test.md)
+(Phase 4 Story 10.3).
 
 Background notes: [`Timeline_Frontend.md`](./Timeline_Frontend.md) (timeline UI
 design decisions) and [`Timeline_Story_4_4.md`](./Timeline_Story_4_4.md).

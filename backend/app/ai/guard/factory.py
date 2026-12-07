@@ -6,6 +6,7 @@ from app.ai.guard.budget import DatabaseSpendLedger, MemorySpendLedger, SpendLed
 from app.ai.guard.guard import GuardedModel, GuardPolicy
 from app.ai.guard.limits import RateLimits
 from app.ai.guard.pricing import FREE_PROVIDERS
+from app.ai.guard.usage import DatabaseUsageRecorder, UsageRecorder
 from app.ai.providers.factory import get_llm_provider
 from app.config import Settings
 from app.infrastructure.database.session import create_session
@@ -28,4 +29,16 @@ def get_guarded_model(settings: Settings) -> GuardedModel:
             regenerations=settings.radio_atlas_ai_regenerations_per_day,
         ),
     )
-    return GuardedModel(provider, ledger, policy)
+    return GuardedModel(provider, ledger, policy, usage=get_usage_recorder())
+
+
+_usage: UsageRecorder | None = None
+
+
+def get_usage_recorder() -> UsageRecorder:
+    """One recorder per process, so each spike is alerted once per process and day."""
+
+    global _usage
+    if _usage is None:
+        _usage = DatabaseUsageRecorder(create_session)
+    return _usage

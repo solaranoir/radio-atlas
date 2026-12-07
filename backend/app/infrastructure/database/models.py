@@ -786,6 +786,27 @@ class QSOStoryRecord(Base):
     withdrawn_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class AIUsageDay(Base):
+    """AI requests, tokens and cost per UTC day, per feature or endpoint (Story 10.2)."""
+
+    __tablename__ = "ai_usage_days"
+    __table_args__ = (CheckConstraint("kind IN ('feature', 'endpoint')", name="ck_ai_usage_kind"),)
+
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(10), primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), primary_key=True)
+    requests: Mapped[int] = mapped_column(Integer, nullable=False)
+    failures: Mapped[int] = mapped_column(Integer, nullable=False)
+    input_tokens: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    output_tokens: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    cost_usd: Mapped[Decimal] = mapped_column(Numeric(12, 6), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
+
+
 class ReviewItemRecord(Base):
     """An AI output waiting for, or given, human review (Phase 4 Story 7.3)."""
 
