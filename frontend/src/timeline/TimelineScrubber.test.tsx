@@ -7,9 +7,12 @@ import { anomalyFixture, stationAnomaly } from "../anomalies/testFixtures";
 import { fetchObservationWindow } from "../api/observations";
 import { fetchTimeline } from "../api/timeline";
 import { useReplayStore } from "../replay/replayStore";
+import { requestStory } from "../api/qsoStories";
+import { evidence, result, story } from "../stories/testFixtures";
 import { TimelineScrubber } from "./TimelineScrubber";
 import { observationFixture, ReplaySocketFixture, replayFixture, timelineFixture } from "./testFixtures";
 vi.mock("../api/timeline", () => ({ fetchTimeline: vi.fn() }));
+vi.mock("../api/qsoStories", async (original) => ({ ...await original<typeof import("../api/qsoStories")>(), requestStory: vi.fn() }));
 vi.mock("../api/observations", () => ({ fetchObservationWindow: vi.fn() }));
 vi.mock("../api/anomalies", async (original) => ({ ...await original<typeof import("../api/anomalies")>(), fetchAnomalies: vi.fn() }));
 vi.mock("../api/replay", async (original) => {
@@ -157,6 +160,29 @@ describe("timeline scrubber", () => {
         await act(async () => { await vi.advanceTimersByTimeAsync(150); });
         expect(seekReplaySession).toHaveBeenCalledWith("session", "2026-01-01T01:00:00Z", expect.any(AbortSignal));
         expect(marker.getAttribute("aria-current")).toBe("true");
+    });
+    it("explains an event in a story whose evidence can start replay", async () => {
+        const opening = anomalyFixture({ id: "o", bucket_start: "2026-01-01T01:00:00Z", bucket_end: "2026-01-01T02:00:00Z" });
+        vi.mocked(fetchAnomalies).mockResolvedValue([opening]);
+        const item = evidence("ev_band", "10m FT8 had 900 reports.");
+        item.detail!.window_start = "2026-01-01T01:00:00Z";
+        vi.mocked(requestStory).mockResolvedValue(result({ story: story({ evidence: [item], sections: [] }) }));
+        await mount();
+        const marker = screen.getByLabelText("Anomalies by time").querySelector("button")!;
+        fireEvent.click(marker);
+        fireEvent.click(screen.getByRole("button", { name: "Explain this: 10m FT8" }));
+        await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+        expect(requestStory).toHaveBeenCalledWith({ anomaly_id: "o" }, false, expect.any(AbortSignal));
+        expect(screen.getByRole("dialog", { name: "Story: 10m FT8" })).toBeTruthy();
+
+        fireEvent.click(screen.getByRole("button", { name: /^110m FT8 had 900 reports/ }));
+        fireEvent.click(screen.getByRole("button", { name: "Replay from 2026-01-01 01:00 UTC" }));
+        await act(async () => { await vi.advanceTimersByTimeAsync(150); });
+        expect(seekReplaySession).toHaveBeenCalledWith("session", "2026-01-01T01:00:00Z", expect.any(AbortSignal));
+
+        fireEvent.click(screen.getByRole("button", { name: "Close" }));
+        expect(screen.queryByRole("dialog", { name: "Story: 10m FT8" })).toBeNull();
+        expect(document.activeElement).toBe(marker);
     });
     it("merges markers that would overlap on a narrow lane", async () => {
         let resize!: ResizeObserverCallback;
