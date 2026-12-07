@@ -99,9 +99,14 @@ class DatabaseStoryRepository(StoryRepository):
         await asyncio.to_thread(self._save, story, subject_key, settled)
 
     def _select(self) -> Any:
-        return select(QSOStoryRecord.story, EvidenceBundleRecord.bundle).join(
-            EvidenceBundleRecord,
-            EvidenceBundleRecord.fingerprint == QSOStoryRecord.bundle_fingerprint,
+        # Stories withdrawn after review are never served, reused or returned.
+        return (
+            select(QSOStoryRecord.story, EvidenceBundleRecord.bundle)
+            .join(
+                EvidenceBundleRecord,
+                EvidenceBundleRecord.fingerprint == QSOStoryRecord.bundle_fingerprint,
+            )
+            .where(QSOStoryRecord.withdrawn_at.is_(None))
         )
 
     def _latest(self, subject_key: str, template: str, model: str) -> QSOStory | None:
