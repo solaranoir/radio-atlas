@@ -96,8 +96,9 @@ stories are off.
 
 ## What comes next
 
-- **Story 7.2:** the automated evaluation harness calls
-  `ReviewQueue.escalate` with its evaluations.
+- **Story 7.2 (done):** the automated evaluation harness calls
+  `ReviewQueue.escalate` with its evaluations
+  ([Evaluation_Harness.md](Evaluation_Harness.md)).
 - **#239:** the paid evaluation adds model-judged scores, recorded the
   same way with the judge as scorer.
 

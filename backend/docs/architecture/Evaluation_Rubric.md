@@ -96,7 +96,8 @@ against 84% stated), and passes the confidence ordering.
 - **Automated evaluation (Story 7.2):** fills in the automatic criteria.
   For stories it runs the contract and grounding checks; for forecasts it
   runs backtests against outcomes. Results are stored as
-  `CriterionScore`s with scorer `code`.
+  `CriterionScore`s with scorer `code`. See
+  [Evaluation_Harness.md](Evaluation_Harness.md).
 - **Human review (Story 7.3):** reviewers score the human criteria for
   outputs that need a person: a `review` or `fail` verdict, a
   visitor-flagged story, or a sample. Their notes are kept with the
