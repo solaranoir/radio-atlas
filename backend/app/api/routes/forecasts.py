@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import re
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Response
@@ -309,7 +309,7 @@ async def get_band_forecasts(
 
     bands, modes = clean_bands(band), clean_modes(mode)
     check_horizon(horizon_hours)
-    since = datetime.now(UTC) - ACTIVE_WITHIN
+    since = cache.now() - ACTIVE_WITHIN
     active = await asyncio.to_thread(_active, since)
     targets = select_bands(active, bands, modes)
     return await run(cache, targets, horizon_hours, model, response)
