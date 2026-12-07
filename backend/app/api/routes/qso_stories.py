@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, Path, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy.orm import Session
 
+from app.ai.evaluation.review import FlagCategory, ReviewError, ReviewQueue
 from app.ai.evidence.models import (
     Evidence,
     EvidenceBundle,
@@ -277,6 +278,56 @@ async def create_story(
     if payload.retry_after_seconds is not None:
         response.headers["Retry-After"] = str(payload.retry_after_seconds)
     return payload
+
+
+class FlagRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    category: FlagCategory
+    comment: Annotated[str | None, Field(max_length=500)] = None
+
+
+class FlagResponse(BaseModel):
+    received: bool
+    message: str
+
+
+@router.post(
+    "/{story_id}/flags",
+    response_model=FlagResponse,
+    status_code=202,
+    responses={
+        **_error("qso_story_not_found", "QSO Story not found", "Story not found", 404),
+        **_DISABLED,
+    },
+)
+def flag_story(
+    story_id: Annotated[uuid.UUID, Path()],
+    body: FlagRequest,
+    request: Request,
+    settings: Annotated[Settings, Depends(enabled_settings)],
+    session: Annotated[Session, Depends(get_db)],
+) -> FlagResponse:
+    """Flag a story as wrong, unclear, not useful or offensive, for human review.
+
+    One flag per visitor per story counts; flagging again is accepted and
+    ignored. Visitors are identified only by the salted hash used for rate
+    limits.
+    """
+
+    try:
+        visitor = visitor_id(request, settings)
+    except VisitorSaltMissingError:
+        raise APIError(503, "qso_stories_unavailable", "QSO Stories are not available") from None
+    comment = body.comment.strip() if body.comment else None
+    try:
+        ReviewQueue(session).flag(
+            story_id, visitor=visitor, category=body.category, comment=comment or None
+        )
+    except ReviewError:
+        raise APIError(404, "qso_story_not_found", "QSO Story not found") from None
+    session.commit()
+    return FlagResponse(received=True, message="Thanks. Someone will review this story.")
 
 
 @router.get(

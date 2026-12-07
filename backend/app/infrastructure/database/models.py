@@ -6,9 +6,11 @@ from typing import Any
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    CheckConstraint,
     Date,
     DateTime,
     Double,
+    Float,
     ForeignKey,
     Identity,
     Index,
@@ -16,6 +18,7 @@ from sqlalchemy import (
     Numeric,
     SmallInteger,
     String,
+    Text,
     UniqueConstraint,
     Uuid,
     text,
@@ -774,6 +777,93 @@ class QSOStoryRecord(Base):
     settled: Mapped[bool] = mapped_column(Boolean, nullable=False)
     # The QSOStory without its evidence, which is in evidence_bundles.
     story: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
+    # Set when a reviewer withdraws the story (Story 7.3): never served again.
+    withdrawn_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ReviewItemRecord(Base):
+    """An AI output waiting for, or given, human review (Phase 4 Story 7.3)."""
+
+    __tablename__ = "review_items"
+    __table_args__ = (
+        CheckConstraint("output_kind IN ('qso_story', 'forecast')", name="ck_review_kind"),
+        CheckConstraint("status IN ('open', 'resolved')", name="ck_review_status"),
+        Index(
+            "ix_review_items_one_open",
+            "output_kind",
+            "output_ref",
+            unique=True,
+            postgresql_where=text("status = 'open'"),
+        ),
+        Index(
+            "ix_review_items_queue",
+            "priority",
+            "created_at",
+            postgresql_where=text("status = 'open'"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    output_kind: Mapped[str] = mapped_column(String(20), nullable=False)
+    # A story id, or for forecasts the model version reviewed.
+    output_ref: Mapped[str] = mapped_column(String(200), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False)
+    # 0 is most urgent.
+    priority: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    reasons: Mapped[list[str]] = mapped_column(JSONB, nullable=False)
+    rubric: Mapped[str] = mapped_column(String(40), nullable=False)
+    verdict: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    outcome: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    resolved_by: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
+
+
+class ReviewAnnotationRecord(Base):
+    """Scores, comments, escalations and resolutions on a review item."""
+
+    __tablename__ = "review_annotations"
+    __table_args__ = (Index("ix_review_annotations_item", "item_id"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    item_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("review_items.id", ondelete="CASCADE"), nullable=False
+    )
+    reviewer: Mapped[str] = mapped_column(String(100), nullable=False)
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)
+    scores: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB, nullable=True)
+    comment: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
+
+
+class ReviewFlagRecord(Base):
+    """A visitor's flag on a QSO Story: one per visitor per item."""
+
+    __tablename__ = "review_flags"
+    __table_args__ = (UniqueConstraint("item_id", "visitor", name="uq_review_flags_visitor"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    item_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("review_items.id", ondelete="CASCADE"), nullable=False
+    )
+    # The salted visitor hash (app/api/visitors.py), never an address.
+    visitor: Mapped[str] = mapped_column(String(64), nullable=False)
+    category: Mapped[str] = mapped_column(String(20), nullable=False)
+    comment: Mapped[str | None] = mapped_column(String(500), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

@@ -115,6 +115,32 @@ GET /api/v1/qso-stories/{id}
 Returns the `story` object above, or `404` with `qso_story_not_found`.
 Reading never calls the model. `expand=evidence` works here too.
 
+## Flag a story
+
+```http
+POST /api/v1/qso-stories/{id}/flags
+```
+
+```json
+{"category": "wrong", "comment": "Kp was 2 all day, so it wasn't a storm."}
+```
+
+`category` is one of `wrong`, `unclear`, `not_useful`, `offensive` or
+`other`. `comment` is optional, at most 500 characters.
+
+- **`202`:** `{"received": true, "message": "Thanks. Someone will review
+  this story."}`. One flag per visitor per story counts: flagging again
+  is accepted and ignored.
+- **`404`:** no story with that id is being served (including withdrawn
+  stories).
+- **`422`:** an unknown category, a comment that is too long, or extra
+  fields.
+- **`503`:** stories are off.
+
+Flags put the story in the human review queue (see
+[Human Review Workflow](../architecture/Review_Workflow.md)). Visitors are
+identified only by the salted hash used for rate limits.
+
 ## Evidence expansion
 
 By default each evidence item is a summary: `id`, `kind`, `statement` and
