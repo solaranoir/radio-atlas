@@ -1,0 +1,252 @@
+/*
+ * QSO Story panel. AI-written text sits on a tinted card with an "AI" badge;
+ * measured evidence sits on the plain surface below it (ADR-004).
+ */
+/* A drawer at the viewport's right edge, whichever popover opened it. */
+.story-panel {
+    position: fixed;
+    z-index: 30;
+    top: 5rem;
+    right: 1rem;
+    bottom: 1rem;
+    box-sizing: border-box;
+    display: grid;
+    align-content: start;
+    gap: 0.9rem;
+    width: min(30rem, calc(100vw - 2rem));
+    overflow: auto;
+    padding: 1rem;
+    border: 1px solid #496079;
+    border-radius: 0.5rem;
+    background: #0c1b2a;
+    color: #dce8f3;
+    box-shadow: 0 0.75rem 2rem rgb(0 0 0 / 45%);
+}
+
+.story-panel:focus-visible {
+    outline: 2px solid #f8fafc;
+    outline-offset: 2px;
+}
+
+.story-panel h3,
+.story-panel h4,
+.story-panel h5,
+.story-panel p {
+    margin: 0;
+}
+
+.story-panel .secondary-button {
+    width: auto;
+}
+
+.story-panel__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+}
+
+.story-panel__header h3 {
+    font-size: 1rem;
+}
+
+.story-panel__status,
+.story-panel__notice {
+    color: #a9bfd3;
+    font-size: 0.85rem;
+}
+
+.story-panel__error {
+    color: #fda4af;
+    font-size: 0.85rem;
+}
+
+/* AI-written */
+
+.story-ai {
+    display: grid;
+    gap: 0.6rem;
+    padding: 0.85rem;
+    border: 1px solid rgb(157 200 247 / 30%);
+    border-left: 3px solid #9dc8f7;
+    border-radius: 0.4rem;
+    background: rgb(51 140 237 / 8%);
+}
+
+.story-ai__label {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem;
+    color: #a9bfd3;
+    font-size: 0.75rem;
+}
+
+.story-ai__badge {
+    padding: 0.05rem 0.35rem;
+    border: 1px solid #9dc8f7;
+    border-radius: 0.25rem;
+    color: #cce3fd;
+    font-size: 0.65rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+}
+
+.story-ai__confidence {
+    color: #dce8f3;
+}
+
+.story-ai__headline {
+    font-size: 1rem;
+}
+
+.story-ai__section h5 {
+    margin-bottom: 0.2rem;
+    color: #a9bfd3;
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.story-ai__section p {
+    font-size: 0.9rem;
+    line-height: 1.5;
+}
+
+.story-ai__cite {
+    min-width: 1.35rem;
+    margin-left: 0.15rem;
+    padding: 0 0.25rem;
+    border: 1px solid #496079;
+    border-radius: 0.25rem;
+    color: #cce3fd;
+    font: inherit;
+    font-size: 0.7rem;
+    line-height: 1.3;
+    vertical-align: super;
+    background: #12304f;
+    cursor: pointer;
+}
+
+.story-ai__cite:focus-visible {
+    outline: 2px solid #f8fafc;
+    outline-offset: 1px;
+}
+
+.story-ai__limits,
+.story-ai__meta {
+    color: #a9bfd3;
+    font-size: 0.8rem;
+}
+
+.story-ai__actions,
+.story-flag__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.story-flag {
+    display: grid;
+    gap: 0.5rem;
+}
+
+.story-flag__comment {
+    height: auto;
+    resize: vertical;
+}
+
+.story-flag__thanks {
+    color: #a9bfd3;
+    font-size: 0.85rem;
+}
+
+/* Measured evidence */
+
+.story-evidence {
+    display: grid;
+    gap: 0.4rem;
+}
+
+.story-evidence h4 {
+    font-size: 0.9rem;
+}
+
+.story-evidence h5 {
+    margin-top: 0.3rem;
+    font-size: 0.8rem;
+}
+
+.story-evidence__note {
+    color: #a9bfd3;
+    font-size: 0.78rem;
+}
+
+.story-evidence__list,
+.story-evidence__gaps {
+    display: grid;
+    gap: 0.3rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.story-evidence__gaps {
+    padding-left: 1rem;
+    list-style: disc;
+    color: #a9bfd3;
+    font-size: 0.8rem;
+}
+
+.story-evidence__item {
+    border: 1px solid rgb(255 255 255 / 8%);
+    border-radius: 0.35rem;
+}
+
+.story-evidence__item.is-open {
+    border-color: #9dc8f7;
+}
+
+.story-evidence__item:focus-visible {
+    outline: 2px solid #f8fafc;
+    outline-offset: 1px;
+}
+
+.story-evidence__toggle {
+    display: flex;
+    gap: 0.5rem;
+    width: 100%;
+    padding: 0.45rem 0.55rem;
+    border: 0;
+    color: inherit;
+    font: inherit;
+    font-size: 0.85rem;
+    text-align: left;
+    background: transparent;
+    cursor: pointer;
+}
+
+.story-evidence__number {
+    flex: none;
+    min-width: 1.35rem;
+    height: 1.35rem;
+    border: 1px solid #496079;
+    border-radius: 0.25rem;
+    font-size: 0.7rem;
+    line-height: 1.35rem;
+    text-align: center;
+}
+
+.story-evidence__detail {
+    display: grid;
+    gap: 0.35rem;
+    padding: 0 0.55rem 0.55rem 2.4rem;
+    color: #a9bfd3;
+    font-size: 0.8rem;
+}
+
+.story-evidence__detail ul {
+    margin: 0;
+    padding-left: 1rem;
+}

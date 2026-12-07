@@ -13,6 +13,8 @@ interface AnomalyPopoverProps {
     onClose: () => void;
     /** Offered when the popover can move replay to the events' time. */
     onReplay?: () => void;
+    /** Offered when an event's QSO Story can be shown. */
+    onExplain?: (anomaly: DetectedAnomaly) => void;
     /** Horizontal anchor as a fraction 0–1 of the containing block. */
     anchor?: number;
     className?: string;
@@ -22,7 +24,7 @@ interface AnomalyPopoverProps {
  * Detail card for one or more anomalies. Non-modal: focus moves into it on
  * open, Escape or Close dismisses it, and the opener restores focus.
  */
-export function AnomalyPopover({ anomalies, heading, onClose, onReplay, anchor, className }: AnomalyPopoverProps) {
+export function AnomalyPopover({ anomalies, heading, onClose, onReplay, onExplain, anchor, className }: AnomalyPopoverProps) {
     const container = useRef<HTMLDivElement | null>(null);
     const headingId = useId();
     useEffect(() => { container.current?.focus(); }, []);
@@ -52,6 +54,7 @@ export function AnomalyPopover({ anomalies, heading, onClose, onReplay, anchor, 
                                 <div><dt>Score</dt><dd>{anomaly.score.toFixed(2)}</dd></div>
                             </dl>
                             {!anomaly.source_observations.retained && <p className="anomaly-popover__note">Raw reports for this time have aged out; the evidence above is the record.</p>}
+                            {onExplain && <button className="secondary-button" type="button" aria-haspopup="dialog" aria-label={`Explain this: ${dimensionLabel(anomaly)}`} onClick={() => onExplain(anomaly)}>Explain this</button>}
                         </li>
                     );
                 })}

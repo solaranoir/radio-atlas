@@ -6,6 +6,8 @@ import { useTimeline } from "./useTimeline";
 import { trailingWindow } from "../replay/replayBuffer";
 import { useReplayStore } from "../replay/replayStore";
 import { AnomalyPopover } from "../anomalies/AnomalyPopover";
+import type { DetectedAnomaly } from "../api/anomalies";
+import { StoryPanel } from "../stories/StoryPanel";
 import { activeAt, clusterByPosition, countLabel, dimensionLabel, MARKER_SLOT_PX, severityStyle } from "../anomalies/presentation";
 import { useAnomalyEvents } from "../anomalies/useAnomalyEvents";
 import "./timeline.css";
@@ -15,6 +17,7 @@ export function TimelineScrubber() {
     const replayError = useReplayStore((state) => state.error);
     const replayCount = useReplayStore((state) => state.observations.length);
     const [expanded, setExpanded] = useState(false);
+    const [story, setStory] = useState<{ anomaly: DetectedAnomaly; fraction: number } | null>(null);
     const dialog = useRef<HTMLDialogElement | null>(null);
     const expandButton = useRef<HTMLButtonElement | null>(null);
     const labelId = useId();
@@ -114,8 +117,12 @@ export function TimelineScrubber() {
                             {(() => {
                 const group = anomalyGroups.find((candidate) => candidate.key === openGroup);
                 return group && <AnomalyPopover anomalies={group.anomalies} anchor={group.fraction} heading={`${countLabel(group.anomalies.length)} · ${formatTimelineTime(group.start, true)} – ${formatTimelineTime(group.end, true)} UTC`} onClose={closeGroup}
-                    onReplay={() => { chooseMarker(group.start); closeGroup(); }}/>;
+                    onReplay={() => { chooseMarker(group.start); closeGroup(); }}
+                    onExplain={(anomaly) => { setStory({ anomaly, fraction: group.fraction }); setOpenGroup(null); }}/>;
             })()}
+                            {story && <StoryPanel storyKey={story.anomaly.id} request={{ anomaly_id: story.anomaly.id }} title={dimensionLabel(story.anomaly)}
+                                onClose={() => { setStory(null); groupOpener.current?.focus(); }}
+                                onShowTime={(start) => chooseMarker(start)}/>}
                         </div>
                         <div className="timeline__density" aria-hidden="true">
                             <svg viewBox="0 0 1000 100" preserveAspectRatio="none">
