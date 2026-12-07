@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 
 from app.api.routes.anomalies import router as anomalies_router
+from app.api.routes.forecasts import router as forecasts_router
 from app.api.routes.observations import router as observations_router
 from app.api.routes.qso_stories import router as qso_stories_router
 from app.api.routes.replay import router as replay_router
@@ -12,6 +13,7 @@ from app.api.routes.timeline import router as timeline_router
 api_router = APIRouter(prefix="/api/v1")
 
 api_router.include_router(anomalies_router)
+api_router.include_router(forecasts_router)
 api_router.include_router(observations_router)
 api_router.include_router(qso_stories_router)
 api_router.include_router(replay_router)
