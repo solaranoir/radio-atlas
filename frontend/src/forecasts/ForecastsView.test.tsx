@@ -84,6 +84,9 @@ it("shows every band by hour, in band order, with unavailable bands explained", 
     expect(within(grid()).getByText("Unlikely to open")).toBeTruthy();
     expect(screen.getByText(/Next 24 hours from 11:00 UTC · data through 10:00 UTC/)).toBeTruthy();
     expect(requests[0].searchParams.get("mode")).toBe("FT8");
+
+    const activity = screen.getByRole("region", { name: "Expected reports by band" });
+    expect(within(activity).getByRole("list", { name: "Legend" }).textContent).toBe("20m10m");
 });
 
 it("details the first band, and another when selected by click or keyboard", async () => {
@@ -187,7 +190,12 @@ it("offers every chart as a table", async () => {
     const table = screen.getByRole("table", { name: "Best hours by band" });
     expect(within(table).getAllByRole("row").map((row) => row.textContent)).toContain("20m FT8Best 14–18 UTC20m FT8 is open in an hour with at least 30,560 reports (25% of its typical daily peak).");
 
-    fireEvent.click(screen.getAllByRole("button", { name: "Show table" })[0]);
+    const activity = screen.getByRole("region", { name: "Expected reports by band" });
+    fireEvent.click(within(activity).getByRole("button", { name: "Show table" }));
+    expect(within(screen.getByRole("table", { name: "Expected reports per hour by band" })).getAllByRole("row")[1].textContent).toBe("11:00 UTC4,0002,000");
+
+    const chance = screen.getByRole("region", { name: "Chance of opening, by hour" });
+    fireEvent.click(within(chance).getByRole("button", { name: "Show table" }));
     const hours = screen.getByRole("table", { name: "20m FT8 forecast by hour" });
     expect(within(hours).getAllByRole("row")[4].textContent).toBe("14:00 UTC60%24,00018,000–31,200Medium confidenceNo data for the last 14 hours.");
 });

@@ -10,6 +10,8 @@ export interface GridRow {
     hours: readonly ForecastHour[] | null;
     /** Why there's no forecast (the API's message). */
     message?: string;
+    /** The band's identity colour, shown as a key beside the label. */
+    color?: string;
 }
 
 interface Position {
@@ -94,6 +96,7 @@ export function ProbabilityGrid({ rows, selected, onSelect }: {
                         className={row.key === selected ? "forecast-grid__row is-selected" : "forecast-grid__row"}
                     >
                         <span role="rowheader" className="forecast-grid__label">
+                            {row.color && <span className="forecast-key" style={{ background: row.color }} aria-hidden="true" />}
                             {row.hours
                                 ? <button type="button" className="forecast-grid__select" onClick={() => onSelect(row.key)} aria-pressed={row.key === selected}>{row.label}</button>
                                 : row.label}
