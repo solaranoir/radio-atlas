@@ -1048,3 +1048,42 @@ class AnomalyEvent(Base):
         ),
         Index("ix_anomalies_bucket_start", "bucket_start"),
     )
+
+
+class EvaluationResultRecord(Base):
+    """One output's automatic evaluation from a harness run (Phase 4 Story 7.2).
+
+    A row per story, recorded output or forecast model per run: a few a
+    day, so kept without a retention limit.
+    """
+
+    __tablename__ = "evaluation_results"
+    __table_args__ = (
+        CheckConstraint("output_kind IN ('qso_story', 'forecast')", name="ck_evaluation_kind"),
+        Index("ix_evaluation_results_version", "output_kind", "version", "created_at"),
+        Index("ix_evaluation_results_ref", "output_kind", "output_ref"),
+        Index("ix_evaluation_results_run", "run_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    run_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    output_kind: Mapped[str] = mapped_column(String(20), nullable=False)
+    # A story id, a recording's id, or "model@version" for forecasts.
+    output_ref: Mapped[str] = mapped_column(String(200), nullable=False)
+    # What versions are matched on: a bundle fingerprint, or a model name.
+    subject: Mapped[str] = mapped_column(String(200), nullable=False)
+    # The prompt template or forecast model version.
+    version: Mapped[str] = mapped_column(String(120), nullable=False)
+    rubric: Mapped[str] = mapped_column(String(40), nullable=False)
+    verdict: Mapped[str] = mapped_column(String(20), nullable=False)
+    score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # Rubric CriterionScores, with scorer "code".
+    scores: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False)
+    missing: Mapped[list[str]] = mapped_column(JSONB, nullable=False)
+    reasons: Mapped[list[str]] = mapped_column(JSONB, nullable=False)
+    metrics: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )

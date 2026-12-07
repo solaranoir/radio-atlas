@@ -13,7 +13,7 @@ map.
 | Providers and the guard | `app/ai/providers/`, `app/ai/guard/` | [AI Provider Contract](AI_Provider_Contract.md) |
 | QSO Stories | `app/ai/stories/` | [QSO Story Contract](QSO_Story_Contract.md), [QSO Story API](../api/QSO_Story_API.md) |
 | Forecasts | `app/forecast/` | [Forecast Engine](Forecast_Engine.md), [Forecast API](../api/Forecast_API.md) |
-| Evaluation and review | `app/ai/evaluation/` | [Evaluation Rubric](Evaluation_Rubric.md), [Human Review Workflow](Review_Workflow.md) |
+| Evaluation and review | `app/ai/evaluation/` | [Evaluation Rubric](Evaluation_Rubric.md), [Evaluation Harness](Evaluation_Harness.md), [Human Review Workflow](Review_Workflow.md) |
 | Load and degradation | `benchmarks/ai_load.py` | [AI Load Test](../testing/AI_Load_Test.md) |
 
 ## Principles
