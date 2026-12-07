@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Response
-from pydantic import BaseModel
+from fastapi.exceptions import RequestValidationError
+from pydantic import BaseModel, ConfigDict
 
+from app.api.errors import APIError
+from app.domain.observations import _validate_callsign
 from app.forecast.base import ForecastUnavailableError
 from app.forecast.cache import ForecastCache
 from app.forecast.history import active_bands
@@ -16,6 +20,7 @@ from app.forecast.models import (
     MAX_HORIZON_HOURS,
     BandTarget,
     Forecast,
+    ForecastContractError,
     ForecastHour,
     StationTarget,
 )
@@ -28,14 +33,35 @@ router = APIRouter(prefix="/forecasts", tags=["forecasts"])
 # Bands with rollups this recently are forecast when no band is named.
 ACTIVE_WITHIN = timedelta(days=2)
 
+# Amateur band names as PSK Reporter reports them. A band on this list that
+# isn't ingested is "unavailable"; a name not on it is a bad request.
+AMATEUR_BANDS = frozenset(
+    {
+        "2200m", "630m", "160m", "80m", "60m", "40m", "30m", "20m", "17m", "15m",
+        "12m", "10m", "6m", "4m", "2m", "1.25m", "70cm", "33cm", "23cm",
+    }
+)  # fmt: skip
+MODE_PATTERN = re.compile(r"[A-Z0-9][A-Z0-9-]{0,15}")
+MAX_SCOPES = 20
+
 ModelParam = Literal["seasonal_baseline", "persistence"]
 HorizonParam = Annotated[
     int,
-    Query(ge=1, le=MAX_HORIZON_HOURS, description="Hours to forecast, from the next whole hour."),
+    Query(
+        description=f"Hours to forecast, from the next whole hour: 1 to {MAX_HORIZON_HOURS}.",
+        json_schema_extra={"minimum": 1, "maximum": MAX_HORIZON_HOURS},
+    ),
 ]
+# Refusals that are about the request, not the target: a 422, not "unavailable".
+REQUEST_ERRORS = {"horizon_too_long": "unsupported_horizon", "unknown_model": "unknown_model"}
+FAILED_MESSAGE = "The forecast failed its consistency checks, so it isn't shown."
 
 
-class TargetResponse(BaseModel):
+class _Response(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class TargetResponse(_Response):
     kind: Literal["band", "station"]
     label: str
     band: str | None = None
@@ -44,12 +70,12 @@ class TargetResponse(BaseModel):
     direction: Literal["sender", "receiver"] | None = None
 
 
-class ModelResponse(BaseModel):
+class ModelResponse(_Response):
     name: str
     version: str
 
 
-class ForecastResponse(BaseModel):
+class ForecastResponse(_Response):
     target: TargetResponse
     issued_at: datetime
     data_through: datetime
@@ -63,13 +89,13 @@ class ForecastResponse(BaseModel):
     hours: list[ForecastHour]
 
 
-class UnavailableResponse(BaseModel):
+class UnavailableResponse(_Response):
     target: TargetResponse
     reason: str
     message: str
 
 
-class ForecastsResponse(BaseModel):
+class ForecastsResponse(_Response):
     forecasts: list[ForecastResponse]
     # Targets asked for that couldn't be forecast, and why.
     unavailable: list[UnavailableResponse]
@@ -108,15 +134,26 @@ async def run(
     model: str | None,
     response: Response,
 ) -> ForecastsResponse:
+    check_horizon(horizon_hours)
     forecasts: list[ForecastResponse] = []
     unavailable: list[UnavailableResponse] = []
     for target in targets:
         try:
             forecast = await cache.forecast(target, horizon_hours=horizon_hours, model=model)
         except ForecastUnavailableError as error:
+            if error.reason in REQUEST_ERRORS:
+                raise APIError(422, REQUEST_ERRORS[error.reason], str(error)) from error
             unavailable.append(
                 UnavailableResponse(
                     target=target_response(target), reason=error.reason, message=str(error)
+                )
+            )
+            continue
+        except ForecastContractError:
+            # Logged by the service. One broken forecast shouldn't sink the rest.
+            unavailable.append(
+                UnavailableResponse(
+                    target=target_response(target), reason="forecast_failed", message=FAILED_MESSAGE
                 )
             )
             continue
@@ -150,13 +187,101 @@ def select_bands(
     return [BandTarget(band=b, mode=m) for b, m in chosen]
 
 
+def check_horizon(horizon_hours: int) -> None:
+    if not 1 <= horizon_hours <= MAX_HORIZON_HOURS:
+        raise APIError(
+            422,
+            "unsupported_horizon",
+            f"horizon_hours must be between 1 and {MAX_HORIZON_HOURS}; got {horizon_hours}",
+        )
+
+
+def _invalid(name: str, value: object, message: str) -> RequestValidationError:
+    return RequestValidationError(
+        [{"type": "value_error", "loc": ("query", name), "msg": message, "input": value}]
+    )
+
+
+def clean_bands(values: list[str] | None) -> list[str]:
+    values = values or []
+    if len(values) > MAX_SCOPES:
+        raise _invalid("band", values, f"At most {MAX_SCOPES} bands")
+    bands = [value.strip().lower() for value in values]
+    for band in bands:
+        if band not in AMATEUR_BANDS:
+            raise _invalid("band", band, f"Not an amateur band; one of {sorted(AMATEUR_BANDS)}")
+    return bands
+
+
+def clean_modes(values: list[str] | None) -> list[str]:
+    values = values or []
+    if len(values) > MAX_SCOPES:
+        raise _invalid("mode", values, f"At most {MAX_SCOPES} modes")
+    modes = [value.strip().upper() for value in values]
+    for mode in modes:
+        if not MODE_PATTERN.fullmatch(mode):
+            raise _invalid("mode", mode, "A mode is 1 to 16 letters, digits or hyphens")
+    return modes
+
+
+def clean_callsign(value: str) -> str:
+    try:
+        return _validate_callsign(value)
+    except ValueError as error:
+        raise _invalid("callsign", value, str(error).capitalize()) from error
+
+
 def _active(since: datetime) -> list[tuple[str, str]]:
     with create_session() as session:
         return active_bands(session, since)
 
 
+def _error(code: str, message: str, **extra: Any) -> dict[str, Any]:
+    return {"error": {"code": code, "message": message, **extra}}
+
+
 _RESPONSES: dict[int | str, dict[str, Any]] = {
-    422: {"description": "Request validation error"},
+    422: {
+        "description": (
+            "A malformed parameter (validation_error), a horizon outside 1 to "
+            f"{MAX_HORIZON_HOURS} hours (unsupported_horizon), or a model that "
+            "can't forecast that far (unsupported_horizon)"
+        ),
+        "content": {
+            "application/json": {
+                "examples": {
+                    "validation_error": {
+                        "value": _error(
+                            "validation_error",
+                            "Request validation failed",
+                            details=[
+                                {
+                                    "type": "value_error",
+                                    "loc": ["query", "band"],
+                                    "msg": "Not an amateur band; one of [...]",
+                                    "input": "11m",
+                                }
+                            ],
+                        )
+                    },
+                    "unsupported_horizon": {
+                        "value": _error(
+                            "unsupported_horizon",
+                            f"horizon_hours must be between 1 and {MAX_HORIZON_HOURS}; got 72",
+                        )
+                    },
+                }
+            }
+        },
+    },
+    500: {
+        "description": "The response failed validation",
+        "content": {
+            "application/json": {
+                "example": _error("response_validation_error", "Response validation failed")
+            }
+        },
+    },
 }
 
 
@@ -182,9 +307,11 @@ async def get_band_forecasts(
     isn't ingested) are listed under ``unavailable`` with the reason.
     """
 
+    bands, modes = clean_bands(band), clean_modes(mode)
+    check_horizon(horizon_hours)
     since = datetime.now(UTC) - ACTIVE_WITHIN
     active = await asyncio.to_thread(_active, since)
-    targets = select_bands(active, band or [], mode or [])
+    targets = select_bands(active, bands, modes)
     return await run(cache, targets, horizon_hours, model, response)
 
 
@@ -204,5 +331,5 @@ async def get_station_forecasts(
 ) -> ForecastsResponse:
     """When a station is likely to be active, hour by hour."""
 
-    target = StationTarget(callsign=callsign, direction=direction)
+    target = StationTarget(callsign=clean_callsign(callsign), direction=direction)
     return await run(cache, [target], horizon_hours, model, response)

@@ -12,8 +12,8 @@ GET /api/v1/forecasts/bands
 
 | Parameter | Default | Notes |
 | --- | --- | --- |
-| `band` | every band with reports in the last 2 days | Repeatable: `?band=10m&band=15m` |
-| `mode` | every mode | Repeatable, case-insensitive |
+| `band` | every band with reports in the last 2 days | Repeatable: `?band=10m&band=15m`. An amateur band name (`2200m` to `23cm`), case-insensitive; at most 20 |
+| `mode` | every mode | Repeatable, case-insensitive. 1 to 16 letters, digits or hyphens; at most 20 |
 | `horizon_hours` | `24` | 1 to 48, counted from the next whole UTC hour |
 | `model` | the configured default (`seasonal_baseline`) | `seasonal_baseline` or `persistence` |
 
@@ -30,7 +30,7 @@ GET /api/v1/forecasts/stations?callsign=K1ABC
 
 | Parameter | Default | Notes |
 | --- | --- | --- |
-| `callsign` | required | 1 to 32 characters, case-insensitive |
+| `callsign` | required | Up to 32 letters, digits, `/` or `-`, case-insensitive (`K1ABC/P`) |
 | `direction` | `sender` | `sender`: when it will be heard. `receiver`: when it will hear others |
 | `horizon_hours`, `model` | as above | |
 
@@ -84,8 +84,9 @@ Both endpoints return the same shape:
   open. `null` for stations, which are active when heard at all.
 - **`unavailable`**: targets asked for that couldn't be forecast. `reason`
   is `no_history` (nothing heard, or not enough complete days to know the
-  band's usual peak) or `too_little_history` (not enough for the model).
-  `message` is written for people.
+  band's usual peak), `too_little_history` (not enough for the model) or
+  `forecast_failed` (the forecast failed the engine's consistency checks;
+  it is logged and not shown). `message` is written for people.
 
 A request where nothing can be forecast still returns `200`, with an empty
 `forecasts` list.
@@ -102,9 +103,18 @@ seconds until that rollup, so browsers and proxies can cache it too.
 
 ## Errors
 
-| Status | When |
-| --- | --- |
-| `422` | `horizon_hours` outside 1–48 or not a number, an unknown `model`, or no `callsign` |
+Errors use the API's standard envelope:
 
-Errors use the API's standard envelope (`error.code` is
-`validation_error`).
+| Status | `error.code` | When |
+| --- | --- | --- |
+| `422` | `unsupported_horizon` | `horizon_hours` outside 1–48, or beyond what the chosen model forecasts |
+| `422` | `validation_error` | A malformed parameter: `horizon_hours` not a number, an unknown `model`, a name that isn't an amateur band, a malformed mode or callsign, more than 20 bands or modes, or no `callsign`. `error.details` names the parameter |
+| `500` | `response_validation_error` | The response failed its own schema (a bug; nothing partial is sent) |
+
+```json
+{"error": {"code": "unsupported_horizon",
+           "message": "horizon_hours must be between 1 and 48; got 72"}}
+```
+
+A band that is a real amateur band but isn't ingested, or a station never
+heard, is not an error: it is listed under `unavailable`.
