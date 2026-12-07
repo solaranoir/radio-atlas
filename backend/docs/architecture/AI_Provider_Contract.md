@@ -44,6 +44,7 @@ deltas add up to the final text.
 | `model` | Optional override of the provider's default |
 | `json_schema` | Optional: asks for output matching a JSON Schema. Callers still validate the result |
 | `purpose` | The feature making the call, for logs and cost reports (for example `qso_story`). Not sent to the model |
+| `template`, `template_hash` | The prompt template version and content hash the request was rendered from, for logs. Not sent to the model, and not part of the fingerprint |
 
 There is no `temperature`. Claude Haiku 5.5 rejects non-default values, and newer API versions reject the field on every model, so prompts steer the output instead.
 
@@ -192,8 +193,40 @@ Each call, in order:
    characters. Callers can add their own checks per call (for example, that
    a story only cites evidence it was given).
 
-Each attempt is logged (`operation: ai_call`) with its outcome, purpose,
-model, request id, tokens, latency and cost; never the prompt or the answer.
+### Logs
+
+Story 10.1. Two kinds of structured (JSON) record. Neither ever includes
+the prompt, the answer or the visitor:
+
+- **`operation: ai_call`:** one record per attempt. It has the outcome
+  (`completed`, `failed`, `rejected`, `budget_exhausted`), purpose,
+  template, model, request id, tokens, provider latency and cost.
+- **`operation: ai_request`:** one record per `GuardedModel.complete`
+  call, whatever happened. It is logged at `INFO` when completed, `ERROR`
+  when the budget refused it, and `WARNING` otherwise.
+
+The `ai_request` fields:
+
+| Field | Meaning |
+| --- | --- |
+| `outcome` | `completed`, or the `AIUnavailableError` reason (`rate_limited`, `budget_exhausted`, `output_rejected`, `refused`, `provider_unavailable`, `misconfigured`) |
+| `purpose`, `template`, `template_hash` | The feature, and the prompt template version and content hash it was rendered from (for example `qso_story@1`) |
+| `provider`, `model` | Who answered |
+| `attempts` | Attempts made, retries included (0 when a rate limit stopped it first) |
+| `input_tokens`, `output_tokens`, `cost_usd` | Totals over all attempts, including answers that were then rejected: they were paid for |
+| `latency_ms` | The whole call as the caller saw it, waits between retries included |
+| `provider_latency_ms` | Time spent in the provider's answers |
+| `checks` | Each output check by name (`validate_output`, `safety_check`, `story_contract`, ...): `passed`, or why it rejected the answer. Checks after a rejection don't run, so they are absent |
+| `follow_up`, `regeneration` | A revision within one request; a visitor asking for a new version of a story |
+| `detail` | When not completed: what went wrong, for operators |
+
+`CompletionRequest.template` and `template_hash` are set when a prompt is
+rendered. Like `purpose`, they are not sent to the model and are not part
+of the request fingerprint, so recorded responses stay valid.
+
+Grounding (Story 4.3) is checked by the story service after the call. It
+logs its own records: `QSO story revision requested` and
+`QSO story ungrounded after revision`, with the problems found.
 
 `ai_spend_days` has one row per UTC day: `spent_usd`, `attempt_count` and
 `refused_count` (attempts refused by the budget). To see today's spend:

@@ -51,7 +51,8 @@ def snapshot(ref: str) -> dict[str, Any]:
         "content_hash": rendered.content_hash,
         "fingerprint": request.fingerprint(),
         "evidence_ids": list(rendered.evidence_ids),
-        "request": request.model_dump(mode="json"),
+        # template and template_hash are above, as the template and content_hash.
+        "request": request.model_dump(mode="json", exclude={"template", "template_hash"}),
     }
 
 

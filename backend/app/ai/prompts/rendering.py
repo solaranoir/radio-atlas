@@ -163,6 +163,8 @@ def render(template: PromptTemplate, values: Mapping[str, object]) -> RenderedPr
         model=template.model.model,
         json_schema=template.output.json_schema,
         purpose=template.purpose,
+        template=str(template.ref),
+        template_hash=template.content_hash(),
     )
     return RenderedPrompt(
         request=request,
