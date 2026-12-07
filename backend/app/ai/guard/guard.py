@@ -34,6 +34,7 @@ from app.ai.guard.checks import OutputCheck, safety_check, validate_output
 from app.ai.guard.errors import AIUnavailableError
 from app.ai.guard.limits import RateLimiter, RateLimits
 from app.ai.guard.pricing import ModelPrice, price_for
+from app.ai.guard.usage import BUDGET_WARNING_SHARE, Usage, UsageRecorder
 from app.ai.providers.base import LLMProvider
 from app.ai.providers.contracts import (
     CompletionRequest,
@@ -95,6 +96,7 @@ class GuardedModel:
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         clock: Callable[[], float] = time.monotonic,
         jitter: Callable[[], float] = random.random,
+        usage: UsageRecorder | None = None,
     ) -> None:
         self.provider = provider
         self.ledger = ledger
@@ -105,6 +107,8 @@ class GuardedModel:
         self._sleep = sleep
         self._clock = clock
         self._jitter = jitter
+        self.usage = usage
+        self._budget_warned: date | None = None
 
     async def complete(
         self,
@@ -135,9 +139,46 @@ class GuardedModel:
             self._summary(
                 error.reason, request, call, started, follow_up, regeneration_of, str(error)
             )
+            await self._record_usage(request, call, failed=True)
             raise
         self._summary("completed", request, call, started, follow_up, regeneration_of)
+        await self._record_usage(request, call, failed=False)
         return response
+
+    async def _record_usage(self, request: CompletionRequest, call: _Call, *, failed: bool) -> None:
+        if self.usage is None:
+            return
+        await self.usage.record(
+            Usage(
+                day=self._today(),
+                kind="feature",
+                name=request.purpose,
+                requests=1,
+                failures=int(failed),
+                input_tokens=call.input_tokens,
+                output_tokens=call.output_tokens,
+                cost_usd=call.cost,
+            )
+        )
+
+    async def _warn_on_budget(self, day: date) -> None:
+        """One warning a day once spend passes 80% of the budget."""
+
+        if self._budget_warned == day or not self.policy.daily_budget_usd:
+            return
+        spent = await self.ledger.spent(day)
+        if spent >= BUDGET_WARNING_SHARE * self.policy.daily_budget_usd:
+            self._budget_warned = day
+            logger.warning(
+                "AI spend has passed 80% of the daily budget",
+                extra={
+                    "operation": "ai_usage_alert",
+                    "alert": "budget_warning",
+                    "day": day.isoformat(),
+                    "spent_usd": str(spent),
+                    "budget_usd": str(self.policy.daily_budget_usd),
+                },
+            )
 
     async def _complete(
         self,
@@ -206,6 +247,8 @@ class GuardedModel:
                 call.output_tokens += response.usage.output_tokens
                 call.provider_latency_ms += response.latency_ms
                 call.cost += cost
+                if charge:
+                    await self._warn_on_budget(day)
                 self._log("completed", request, response=response, attempt=attempt, cost=cost)
                 reason = validate_output(response, request)
                 call.checks["validate_output"] = reason or "passed"

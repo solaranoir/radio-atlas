@@ -251,3 +251,30 @@ failures, every output rejection, ordinary propagation text passing the
 safety checks, rate limits and the settings. `tests/integration/ai/
 test_spend_ledger.py` checks the stored budget on Postgres, including 20
 concurrent charges never passing it.
+
+## Usage and cost monitoring
+
+Story 10.2, `app/ai/guard/usage.py`.
+
+- **`ai_usage_days`** (migration `a4f9c2e7b3d8`): requests, failures,
+  tokens and cost per UTC day.
+  - **Features:** one row per feature (`kind = feature`, named by request
+    `purpose`), recorded by the guard for every call.
+  - **Endpoints:** one row per AI endpoint (`kind = endpoint`, e.g.
+    `POST /qso-stories/{story_id}/flags`), counted by middleware.
+  - **Failures:** server errors count as failures. 503 doesn't, because it
+    means stories are deliberately off.
+  - Recording never breaks a call: errors are logged and swallowed.
+- **`GET /health/ai`:**
+  - today's spend against `RADIO_ATLAS_AI_DAILY_BUDGET_USD` (default $2),
+    with attempts charged and calls refused;
+  - today's usage per feature and per endpoint;
+  - spend and requests for the last 7 days;
+  - alerts, and a status: `ok`, `warning`, `exhausted` or `disabled`.
+- **Alerts** are log records with an `alert` field, for a log drain or a
+  Render log search to match:
+  - `budget_warning` (WARNING): once a day, when spend passes 80% of the
+    budget;
+  - `usage_spike` (ERROR): once a day per name, when requests reach at
+    least 50 and more than 3 times the median of the previous 7 days;
+  - a budget refusal is logged at ERROR by the `ai_request` record (10.1).
