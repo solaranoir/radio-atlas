@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from app.forecast.models import BandTarget, StationTarget
-from app.forecast.outcomes import HourlyActivity
+from app.forecast.outcomes import HourlyActivity, opening_threshold
 
 
 @dataclass(frozen=True)
@@ -65,6 +65,13 @@ class ForecastInputs:
         if self.collected is not None:
             return hour in self.collected
         return self.ingestion_start is None or hour >= self.ingestion_start
+
+    def opening_threshold(self) -> float | None:
+        """For a band: reports an hour needed to count as open (outcomes.py)."""
+
+        if isinstance(self.target, StationTarget):
+            return None
+        return opening_threshold(self.activity, self.known, self.data_through)
 
     def latest_solar(
         self, observation_type: str, at: datetime, max_age: timedelta

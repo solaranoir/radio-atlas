@@ -52,9 +52,11 @@ def inputs(
     )
 
 
-async def run(pattern: Pattern, horizon: int = 24, **kwargs: object) -> Forecast:
+async def run(
+    pattern: Pattern, horizon: int = 24, *, model: SeasonalBaselineModel = MODEL, **kwargs: object
+) -> Forecast:
     request = ForecastRequest(target=TEN, as_of=AS_OF, horizon_hours=horizon)
-    return await MODEL.forecast(request, inputs(pattern, **kwargs))  # type: ignore[arg-type]
+    return await model.forecast(request, inputs(pattern, **kwargs))  # type: ignore[arg-type]
 
 
 def at(forecast: Forecast, hour: int) -> ForecastHour:
@@ -129,14 +131,16 @@ async def test_outages_are_skipped_not_counted_as_closed() -> None:
 
 
 async def test_too_little_history_gives_no_range() -> None:
-    outages = {THROUGH - MODEL.history + n * HOUR for n in range(29 * 24)}
+    # Only the last 4 days were collected (enough to set the opening threshold).
+    outages = {THROUGH - MODEL.history + n * HOUR for n in range(26 * 24)}
+    strict = SeasonalBaselineModel(BaselineConfig(min_samples=5))
 
-    forecast = await run(daytime, outages=outages)
+    forecast = await run(daytime, outages=outages, model=strict)
 
-    # Only the last day was collected: tomorrow 10:00 has one comparable hour.
+    # Tomorrow 10:00 has four comparable hours, one fewer than this model needs.
     last = forecast.hours[-1]
     assert last.activity is None and last.confidence.level == "low"
-    assert "Only 1 comparable past hour(s)" in last.confidence.reasons[0]
+    assert "Only 4 comparable past hour(s); at least 5" in last.confidence.reasons[0]
 
 
 def stormy(hour: datetime) -> bool:
@@ -195,7 +199,7 @@ def test_versions_follow_the_parameters() -> None:
     default = SeasonalBaselineModel()
     tuned = SeasonalBaselineModel(BaselineConfig(half_life_days=14))
 
-    assert default.version.startswith("seasonal-baseline-v2.")
+    assert default.version.startswith("seasonal-baseline-v3.")
     assert default.version == SeasonalBaselineModel().version
     assert tuned.version != default.version
     assert default.info.version == default.version

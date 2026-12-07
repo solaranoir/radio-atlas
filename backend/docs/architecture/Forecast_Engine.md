@@ -22,7 +22,7 @@ these choices:
 | Granularity | UTC clock hours | The rollups' grain (`analytics_band_hourly`, `analytics_station_hourly`); finer forecasts would claim precision the data doesn't have |
 | Horizon | 1 to 48 hours, starting with the next whole hour | Operators plan sessions hours to a day or two ahead. Beyond that, solar activity can't be anticipated from this data |
 | Targets | A band and mode, or a station sending or receiving | What the rollups record. Rollups carry no geography, so ADR-005's `predicted_regions` waits for a model with path data |
-| What "open" means | A versioned definition, `opening-v1` (below) | Probabilities must be checkable against what happened, the same way for every model |
+| What "open" means | A versioned definition, `opening-v2`: a share of the band's own typical daily peak (below) | Probabilities must be checkable against what happened, the same way for every model. Every ingested band is heard somewhere in every hour, so the question is how strongly it is open |
 | Inputs | Passed in by the service; models never query the database | A model can't see data from after `as_of`, so backtests replay any past moment honestly |
 | Interface | Async `forecast(request, inputs)` | ADR-005's provider interface; async so a future model can call a service (VOACAP, an ML endpoint) |
 | Storage | None yet | Forecasts are computed on demand from rollups. Storing them for calibration is Epic 7's decision, sized against the 30 GB database |
@@ -49,7 +49,9 @@ flux readings in `[history_start, data_through)`:
 - `data_through` is the end of the newest complete rollup hour at `as_of`.
   Hourly rollups are built at 15 minutes past each hour for the hour
   before, so at 10:20 data runs through 10:00, and at 10:10 through 09:00.
-- `history_start` is `data_through` minus the model's declared `history`.
+- `history_start` is `data_through` minus the model's declared `history`,
+  or 29 days if that is longer: the opening threshold needs 28 complete
+  days.
 - An hour with no rollup row for the target had no reports, provided the
   hour was collected. `collected` is the set of hours in which any band had
   a rollup: 20m FT8 is never silent while ingestion runs, so an hour with
@@ -62,8 +64,9 @@ flux readings in `[history_start, data_through)`:
 ```text
 Forecast
 ├── target, issued_at (= as_of), data_through
-├── model: name and version, e.g. persistence / persistence-v1
-├── opening_definition: opening-v1
+├── model: name and version, e.g. persistence / persistence-v2
+├── opening_definition: opening-v2
+├── opening_threshold: for a band, the reports an hour that count as open
 ├── expires_at: when the next rollup could change it
 ├── method_notes: what the model did, in plain sentences
 └── hours: one per forecast hour, consecutive
@@ -92,17 +95,41 @@ or compared forecasts can always be traced to what made them.
 
 ## What "open" means
 
-`app/forecast/outcomes.py`, version `opening-v1`:
+`app/forecast/outcomes.py`, version `opening-v2` (Story 5.4):
 
 | Target | Open in an hour when |
 | --- | --- |
-| Band and mode | At least 10 reports from at least 3 senders |
+| Band and mode | Reports reach 25% of the band's typical daily peak: the median, over the previous 28 days, of each day's busiest hour |
 | Station | At least 1 report (heard, for a sender; hearing others, for a receiver) |
 
-Three senders keep a single busy station or beacon from counting as an
-opening. On 20m FT8 nearly every hour qualifies. The definition earns its
-keep on 10m to 17m, which open and close with the Sun. Changing a threshold
-is a new version: forecasts and scores always name the version they used.
+- Only whole UTC days with at least 18 collected hours count towards the
+  typical peak. An outage could have hidden a day's peak.
+- With fewer than 3 such days, the band's usual peak isn't known, and the
+  service refuses to forecast it (`no_history`).
+- Each forecast states its threshold in reports an hour
+  (`opening_threshold`), so the UI can say what "open" meant, and backtests
+  judge outcomes by the same threshold.
+
+**Why not a fixed threshold.** `opening-v1` (5.1) was "at least 10 reports
+from at least 3 senders". Production rollups from 2026-11-06 to 12-06 met
+it in essentially every hour on every ingested band. PSK Reporter is
+worldwide, so somewhere each band is always heard: even at its quietest
+hour (03–04 UTC), 10m FT8 has a median of 5,303 reports from 177 senders.
+What varies is how strongly a band is open:
+
+| FT8 | Median reports, quietest hour | Median reports, peak hour | Swing |
+| --- | --- | --- | --- |
+| 20m | 52,850 | 364,303 | 8× |
+| 17m | 6,229 | 128,992 | 26× |
+| 15m | 42,110 | 185,298 | 5× |
+| 12m | 1,064 | about 51,000 | 63× |
+| 10m | 5,303 | 122,237 | 27× |
+
+At a quarter of the typical peak, 10m FT8 (peak about 122,000 reports an
+hour) is open from about 30,000 an hour: roughly mid-morning to evening
+UTC, and closed overnight. Rollups carry no geography, so this measures a
+band's worldwide strength, not a path. Changing the rule is a new version:
+forecasts and scores always name the version they used.
 
 ## The model interface
 
@@ -144,8 +171,8 @@ closed.
 
 | Model | Version | Story | Purpose |
 | --- | --- | --- | --- |
-| `persistence` | `persistence-v1` | 5.1 | Reference only: each hour repeats the same hour on the latest day already seen. Probabilities are 0 or 1, and confidence is always low |
-| `seasonal_baseline` | `seasonal-baseline-v2.<fingerprint>` | 5.2, 5.3 | The default: the same hour over recent weeks, adjusted for geomagnetic disturbance (below) |
+| `persistence` | `persistence-v2` | 5.1, 5.4 | Reference only: each hour repeats the same hour on the latest day already seen. Probabilities are 0 or 1, there is no activity range (one past value isn't one), and confidence is always low |
+| `seasonal_baseline` | `seasonal-baseline-v3.<fingerprint>` | 5.2, 5.3, 5.4 | The default: the same hour over recent weeks, adjusted for geomagnetic disturbance (below) |
 
 Persistence is the standard yardstick for forecasts. Radio activity follows
 the day, so "same as yesterday" is a fair guess with no idea of its own
@@ -189,8 +216,9 @@ hours, an hour gets a probability but no activity range, and low confidence.
 
 **Versioning.** Every parameter is in `BaselineConfig`. The version is a
 label plus a fingerprint of all of them, as for anomaly baselines, so a
-tuned model is never mistaken for the original. The label went from `v1`
-to `v2` when Story 5.3 changed the ranges and confidence.
+tuned model is never mistaken for the original. The label changes when the
+model's output changes for other reasons: `v2` for Story 5.3's ranges and
+confidence, `v3` for Story 5.4's opening definition.
 
 | Parameter | Default |
 | --- | --- |
@@ -204,8 +232,8 @@ to `v2` when Story 5.3 changed the ranges and confidence.
 | `min_samples` | 3 |
 | `history_half` | 5 (days of history that score 0.5) |
 
-These are first choices, not tuned values. Backtests (5.4) measure them
-against persistence before any is changed.
+These are first choices, not tuned values. The [backtests](#backtests)
+measure them; changing any is future work, judged by the backtests.
 
 ## Confidence scoring
 
@@ -263,7 +291,99 @@ hours, so current conditions are unknown."
 
 The opening probability carries its own uncertainty through its shrinkage
 towards 50%. Whether a stated 70% opens 70% of the time is calibration,
-measured by the backtests (5.4) and the evaluation harness (Epic 7).
+measured by the [backtests](#backtests) and the evaluation harness
+(Epic 7).
+
+## Backtests
+
+Story 5.4, `app/forecast/backtest.py`. Forecasts are replayed at past
+moments through `ForecastService`, with history as it was then, and every
+forecast hour that was collected is scored against what happened:
+
+| Measure | Meaning |
+| --- | --- |
+| Brier score | Mean squared error of the opening probability. 0 is perfect; always saying 50% scores 0.25 |
+| Skill vs persistence | `1 - Brier / Brier(persistence)` on the same hours. Above 0 beats "same hour yesterday" |
+| Reliability | Hours grouped by forecast probability, against how often they opened |
+| Range coverage | How often the activity range contained the actual reports, against the coverage it stated |
+| By confidence | Brier and coverage for high, medium and low, which should get worse in that order |
+
+To run it on rollups exported from production (a read-only `psql` export
+of `analytics_band_hourly` and the Kp and solar flux readings to
+`band_hourly.csv` and `solar.csv`; no callsigns):
+
+```text
+python -m app.forecast.backtest --csv-dir ~/radio-atlas-export
+```
+
+Options: `--bands` (default `20m,17m,15m,12m,10m`), `--mode` (`FT8`),
+`--start` and `--end` (issue times; default the last 14 days with a full
+horizon after them), `--every-hours` (6), `--horizon` (24) and `--json`.
+
+### Results on production data
+
+Rollups from 2026-11-06 to 2026-12-06, exported 2026-12-06. Forecasts
+issued every 6 hours from 2026-11-21 18:00 to 12-05 18:00 UTC, 24 hours
+ahead: 285 forecasts per model and 5,440 scored hours across the five FT8
+bands. Hours lost to outages weren't scored.
+
+| Model | Brier | Skill vs persistence | Range coverage (stated) |
+| --- | --- | --- | --- |
+| `persistence` | 0.155 | | no range |
+| `seasonal_baseline` | 0.114 | +0.26 | 91% (84%) |
+
+| FT8 band | Opened | Baseline Brier | Persistence Brier | Skill | Range coverage (stated 84%) |
+| --- | --- | --- | --- | --- | --- |
+| 20m | 79% | 0.062 | 0.088 | +0.30 | 78% |
+| 17m | 72% | 0.083 | 0.115 | +0.28 | 90% |
+| 15m | 85% | 0.078 | 0.127 | +0.39 | 90% |
+| 12m | 39% | 0.152 | 0.199 | +0.24 | 98% |
+| 10m | 39% | 0.198 | 0.245 | +0.19 | 97% |
+
+**Calibration:**
+
+| Forecast probability | Hours | Opened |
+| --- | --- | --- |
+| 0–10% | 568 | 5% |
+| 10–20% | 456 | 10% |
+| 20–30% | 326 | 22% |
+| 30–40% | 240 | 36% |
+| 40–50% | 201 | 39% |
+| 50–60% | 261 | 59% |
+| 60–70% | 377 | 61% |
+| 70–80% | 544 | 75% |
+| 80–90% | 1,192 | 90% |
+| 90–100% | 1,275 | 97% |
+
+**Confidence:**
+
+| Confidence | Hours | Brier | Range coverage (stated) |
+| --- | --- | --- | --- |
+| high | 2,685 | 0.100 | 90% (88%) |
+| medium | 2,340 | 0.127 | 93% (81%) |
+| low | 415 | 0.136 | 87% (81%) |
+
+What this shows:
+- **The baseline beats persistence on every band.** It is best on the
+  steady bands (15m, 20m) and weakest on 10m and 12m, which vary most from
+  day to day.
+- **It is calibrated.** At the top end it is slightly cautious: hours
+  forecast at 80–100% opened a little more often than forecast.
+- **Confidence means something.** High-confidence hours score best, then
+  medium, then low.
+- **Ranges are honest overall but uneven.** On 10m and 12m they are wider
+  than they need to be (97–98% against 84% stated). Those bands' days
+  differ a lot, so the past spread is wide. On 20m they are slightly
+  narrow (78%), as activity drifts with the season faster than the
+  recency weighting follows. Both are tuning questions for the parameters
+  above.
+- **The storm adjustment is untested on real data.** Kp peaked at 5.0 in
+  this period (12 readings of 5), so no storm hours were in the history to
+  learn from.
+
+The period is short: 435 of the 733 hours since 2026-11-06 were collected,
+around outages on Nov 7–9, Nov 14–19 and Nov 30 – Dec 3, and every evening
+(15–22 UTC) on Nov 10–13. The results should be rerun as history grows.
 
 ## Tests
 
@@ -274,11 +394,14 @@ measured by the backtests (5.4) and the evaluation harness (Epic 7).
 - **Forecast shape:** consecutive hours, no future data, no past hours, a
   JSON round trip.
 - **Checks:** `check_forecast` reporting every mismatch.
-- **Opening and inputs:** the opening definition and what inputs know.
+- **Opening:** `opening-v2`'s threshold (median daily peak, incomplete
+  days skipped, too few days, quiet days counting as zero), opening at the
+  threshold, and stations.
+- **Inputs:** what inputs know.
 
 `test_persistence_and_service.py` covers:
 - **Persistence:** the model itself, including hours looked up two days
-  back and hours before collection began.
+  back and hours not collected.
 - **History:** `data_through` and the history requested, including a past
   `as_of`.
 - **Refusals:** the service refusing broken forecasts and requests a model
@@ -292,8 +415,9 @@ measured by the backtests (5.4) and the evaluation harness (Epic 7).
   effect.
 - **Levels:** the level thresholds.
 
-`test_persistence_and_service.py` also checks that a target never heard is
-refused (`no_history`).
+`test_persistence_and_service.py` also checks that a target never heard,
+or a band without enough complete days to set its threshold, is refused
+(`no_history`).
 
 `test_baseline.py` covers the baseline model:
 - **Patterns:** the diurnal pattern, recency weighting (against the exact
@@ -304,6 +428,18 @@ refused (`no_history`).
   for 12 hours only, and no disturbed history (noted, not adjusted).
 - **Bookkeeping:** versions that follow the parameters, the weighted
   statistics, and the default-model setting.
+
+`test_backtest.py` backtests a synthetic archive where each hour opens with
+a known probability by hour of day:
+- **Learning the pattern:** the baseline comes close to the best possible
+  Brier score and beats persistence.
+- **Calibration:** its expected calibration error stays small.
+- **Coverage:** its ranges contain outcomes as often as they state.
+- **Confidence:** with patchy history, high-confidence hours score better
+  than medium, and medium better than low.
+- **Unscorable data:** outage hours aren't scored, and bands without
+  history are counted, not scored.
+- **The command:** the export files load and the command prints a report.
 
 `tests/integration/forecast/test_forecast_history.py` loads inputs from
 Postgres: only the target's band, mode or station, only the window, nothing

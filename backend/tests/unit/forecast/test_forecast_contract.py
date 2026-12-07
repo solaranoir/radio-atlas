@@ -26,9 +26,11 @@ from app.forecast.outcomes import (
     HourlyActivity,
     describe_opening,
     is_open,
+    opening_threshold,
 )
 
 HOUR = timedelta(hours=1)
+DAY = timedelta(days=1)
 NOW = datetime(2026, 12, 6, 10, 20, tzinfo=UTC)
 BAND = BandTarget(band="10m", mode="FT8")
 
@@ -189,28 +191,91 @@ def test_forecasts_round_trip_through_json() -> None:
 # The opening definition
 
 
+def day_of(peak: int, *, day: datetime) -> list[HourlyActivity]:
+    """A day with a quiet floor and one peak hour."""
+
+    return [HourlyActivity(day + h * HOUR, peak if h == 14 else 5, 3) for h in range(24)]
+
+
+def threshold_for(rows: list[HourlyActivity], missing: set[datetime] | None = None) -> float | None:
+    """Only the days with rows were collected, less ``missing`` hours."""
+
+    gone = missing or set()
+    days = {row.start.date() for row in rows}
+    return opening_threshold(rows, lambda hour: hour.date() in days and hour not in gone, END)
+
+
+END = datetime(2026, 12, 6, 10, tzinfo=UTC)
+TODAY = datetime(2026, 12, 6, tzinfo=UTC)
+
+
+def test_the_threshold_is_a_quarter_of_the_median_daily_peak() -> None:
+    rows = [
+        r for n, peak in enumerate((400, 800, 1200), 1) for r in day_of(peak, day=TODAY - n * DAY)
+    ]
+
+    assert threshold_for(rows) == 0.25 * 800
+
+
+def test_today_and_days_beyond_28_dont_count() -> None:
+    rows = day_of(800, day=TODAY - DAY) + day_of(800, day=TODAY - 2 * DAY)
+    rows += day_of(800, day=TODAY - 3 * DAY)
+    rows += day_of(99_999, day=TODAY)  # Not complete yet.
+    rows += day_of(99_999, day=TODAY - 29 * DAY)  # Too old.
+
+    assert threshold_for(rows) == 200
+
+
+def test_days_missing_hours_dont_count_and_too_few_days_give_no_threshold() -> None:
+    rows = [r for n in (1, 2, 3) for r in day_of(800, day=TODAY - n * DAY)]
+    # Day 3 lost 7 hours to an outage: its peak might have been missed.
+    outage = {TODAY - 3 * DAY + h * HOUR for h in range(15, 22)}
+
+    assert threshold_for(rows, outage) is None
+    # A day with 6 missing hours still counts.
+    assert threshold_for(rows, set(list(outage)[:6])) == 200
+
+
+def test_collected_days_with_no_reports_have_a_peak_of_zero() -> None:
+    rows = [r for n in (1, 2) for r in day_of(800, day=TODAY - n * DAY)]
+    quiet = {TODAY - n * DAY + h * HOUR for n in (3, 4, 5) for h in range(24)}
+
+    # Three silent but collected days pull the median peak to zero.
+    found = opening_threshold(
+        rows, lambda hour: hour.date() in {r.start.date() for r in rows} or hour in quiet, END
+    )
+    assert found == 0
+
+
 @pytest.mark.parametrize(
-    ("reports", "senders", "open_"),
-    [(10, 3, True), (500, 40, True), (9, 3, False), (400, 2, False), (0, 0, False)],
+    ("reports", "open_"), [(200, True), (5000, True), (199, False), (0, False)]
 )
-def test_a_band_is_open_with_enough_reports_from_enough_senders(
-    reports: int, senders: int, open_: bool
-) -> None:
-    assert is_open(BAND, HourlyActivity(NOW, reports, senders)) is open_
+def test_a_band_is_open_at_its_threshold(reports: int, open_: bool) -> None:
+    assert is_open(BAND, HourlyActivity(NOW, reports, 1), 200.0) is open_
 
 
-def test_no_rollup_row_is_closed_and_one_report_makes_a_station_active() -> None:
+def test_no_rows_never_open_a_band_even_at_a_zero_threshold() -> None:
+    assert not is_open(BAND, None, 0.0)
+    assert is_open(BAND, HourlyActivity(NOW, 1, 1), 0.0)
+    with pytest.raises(ValueError, match="needs its threshold"):
+        is_open(BAND, HourlyActivity(NOW, 1, 1))
+
+
+def test_one_report_makes_a_station_active() -> None:
     station = StationTarget(callsign="K1ABC", direction="sender")
 
-    assert not is_open(BAND, None)
     assert not is_open(station, None)
     assert is_open(station, HourlyActivity(NOW, 1, 1))
 
 
 def test_the_definition_is_described_in_words() -> None:
-    assert OPENING_DEFINITION == "opening-v1"
-    assert describe_opening(BAND) == (
-        "10m FT8 is open in an hour with at least 10 reports from at least 3 senders"
+    assert OPENING_DEFINITION == "opening-v2"
+    assert describe_opening(BAND, 30_559.5) == (
+        "10m FT8 is open in an hour with at least 30,560 reports (25% of its typical daily peak)"
+    )
+    assert (
+        describe_opening(BAND)
+        == "10m FT8 is open in an hour with at least 25% of its typical daily peak"
     )
     assert "K1ABC is active" in describe_opening(
         StationTarget(callsign="K1ABC", direction="sender")
