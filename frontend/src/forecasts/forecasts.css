@@ -22,33 +22,40 @@
     gap: 2px;
 }
 
+/* Like the app's other controls: dark buttons, and the nav's selected pill. */
 .segmented__option {
     height: 2.25rem;
     padding: 0 0.7rem;
 
-    border: 1px solid var(--hairline);
-    border-radius: 6px;
+    border: 1px solid rgba(148, 184, 216, 0.2);
+    border-radius: 0.4rem;
 
     color: var(--ink-secondary);
     font: inherit;
     font-size: 0.85rem;
 
-    background: var(--chart-surface);
+    background: #102132;
     cursor: pointer;
 }
 
+.segmented__option:hover {
+    color: var(--ink-primary);
+    background: #152a40;
+}
+
 .segmented__option[aria-pressed="true"] {
-    border-color: #338ced;
+    border-color: rgba(148, 184, 216, 0.36);
 
     color: var(--ink-primary);
+    font-weight: 600;
 
-    background: #12304f;
+    background: #1b3550;
 }
 
 .segmented__option:focus-visible,
 .forecast-grid__select:focus-visible,
 .forecast-grid__cell:focus-visible {
-    outline: 2px solid #9dc8f7;
+    outline: 2px solid #79c7ff;
     outline-offset: 1px;
 }
 
@@ -130,7 +137,7 @@
 }
 
 .forecast-grid__row.is-selected .forecast-grid__select {
-    background: #12304f;
+    background: #152a40;
     font-weight: 600;
 }
 
@@ -155,11 +162,11 @@
 .forecast-grid__strip {
     display: block;
 
-    height: 3px;
+    height: 2px;
 }
 
 .forecast-grid__strip--high {
-    background: var(--ink-primary);
+    background: var(--ink-secondary);
 }
 
 .forecast-grid__strip--medium {
@@ -218,17 +225,19 @@
     width: 14px;
     height: 14px;
 
+    /* Keeps the near-surface 0–20% step visible in the legend. */
+    box-shadow: inset 0 0 0 1px rgba(148, 184, 216, 0.2);
     border-radius: 2px;
 }
 
 /* Charts */
 
 .confidence-strip {
-    stroke-width: 3;
+    stroke-width: 2;
 }
 
 .confidence-strip--high {
-    stroke: var(--ink-primary);
+    stroke: var(--ink-secondary);
 }
 
 .confidence-strip--medium {
@@ -338,7 +347,7 @@
 }
 
 .next-hours__link {
-    color: #9dc8f7;
+    color: #79c7ff;
     font-size: 0.75rem;
 }
 

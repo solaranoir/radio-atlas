@@ -2,10 +2,14 @@ import type { ConfidenceLevel, ForecastHour } from "../api/forecasts";
 import type { TooltipRow } from "../statistics/charts/ChartCard";
 
 /**
- * Chance-of-opening fills, darkest (least likely) first: one blue ramp,
- * validated against the chart surface #0b1826 (see docs/ux/Forecast_UI.md).
+ * Chance-of-opening fills, least likely first: one blue ramp that rises out
+ * of the chart surface (#0b1826), so unlikely hours recede and likely ones
+ * stand out without the grid turning into a wall of colour. The four upper
+ * steps pass the dataviz checker as an ordinal ramp on that surface; the
+ * first sits close to the surface on purpose (see docs/ux/Forecast_UI.md).
+ * The brightest step stays at or below the series blue used on Statistics.
  */
-export const PROBABILITY_STEPS = ["#0f4a96", "#1b64be", "#338ced", "#6aabf1", "#b6d5f8"] as const;
+export const PROBABILITY_STEPS = ["#13263b", "#0f4a96", "#1b64be", "#257de0", "#519ced"] as const;
 export const PROBABILITY_LABELS = ["0–20%", "20–40%", "40–60%", "60–80%", "80–100%"] as const;
 
 export function probabilityStep(probability: number): number {
