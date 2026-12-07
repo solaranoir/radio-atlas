@@ -303,8 +303,8 @@ def evaluate(
 
     - ``fail``: a critical criterion scored 0, or the overall score is
       below ``REVIEW_AT``.
-    - ``review``: below ``PASS_AT``, or a criterion scored 0 (a person
-      should look).
+    - ``review``: a criterion scored 0 (a person should look, even if
+      others are unscored), or everything scored and below ``PASS_AT``.
     - ``pass``: everything required is scored and the overall score is at
       least ``PASS_AT``.
     - ``incomplete``: required criteria are unscored and nothing yet fails.
@@ -345,12 +345,15 @@ def evaluate(
     elif score is not None and score < REVIEW_AT:
         verdict = "fail"
         reasons.append(f"Overall {score:.2f} is below {REVIEW_AT}")
+    elif any(s.score == 0 for s in latest.values()):
+        # Something already scored 0: a person should look, even before
+        # everything is scored.
+        verdict = "review"
     elif missing or score is None:
         verdict = "incomplete"
-    elif score < PASS_AT or any(s.score == 0 for s in latest.values()):
+    elif score < PASS_AT:
         verdict = "review"
-        if score < PASS_AT:
-            reasons.append(f"Overall {score:.2f} is below {PASS_AT}")
+        reasons.append(f"Overall {score:.2f} is below {PASS_AT}")
     else:
         verdict = "pass"
     return Evaluation(

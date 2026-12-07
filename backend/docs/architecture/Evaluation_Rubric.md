@@ -76,7 +76,7 @@ against 84% stated), and passes the confidence ordering.
 | Verdict | When |
 | --- | --- |
 | `fail` | A critical criterion scored 0, or the overall score is below 0.5 |
-| `review` | The overall score is below 0.75, or any criterion scored 0 |
+| `review` | Any criterion scored 0, even with others unscored; or everything required is scored and the overall score is below 0.75 |
 | `pass` | Every required criterion is scored and the overall score is at least 0.75 |
 | `incomplete` | Required criteria are unscored, and nothing so far fails |
 

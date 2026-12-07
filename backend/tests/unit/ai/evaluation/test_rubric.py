@@ -111,6 +111,18 @@ def test_automatic_scores_alone_are_incomplete_until_a_person_reviews() -> None:
     )
 
 
+def test_a_zero_asks_for_review_before_everything_is_scored() -> None:
+    scores = [
+        CriterionScore(criterion="forecast.skill", score=2, scorer="code"),
+        CriterionScore(criterion="forecast.range_coverage", score=0, scorer="code"),
+    ]
+
+    evaluation = evaluate("forecast", scores)
+
+    assert evaluation.verdict == "review"
+    assert "forecast.explained" in evaluation.missing
+
+
 def test_nothing_scored_is_incomplete() -> None:
     evaluation = evaluate("forecast", [])
 
