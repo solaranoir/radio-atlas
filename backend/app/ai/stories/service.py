@@ -31,7 +31,7 @@ from __future__ import annotations
 import asyncio
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import lru_cache
 from typing import Literal
@@ -113,6 +113,15 @@ def _utcnow() -> datetime:
     return datetime.now(UTC)
 
 
+@dataclass
+class _Slot:
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    # Requests holding or awaiting the lock.
+    waiting: int = 0
+    # Set when a generation fails; the requests already waiting share it.
+    failure: StoryResult | None = None
+
+
 class QSOStoryService:
     def __init__(
         self,
@@ -128,8 +137,8 @@ class QSOStoryService:
         self._repository = repository
         self._build_bundle = build_bundle
         self._now = now
-        # One lock per story being generated, with how many requests hold or await it.
-        self._inflight: dict[tuple[str, str, str], tuple[asyncio.Lock, int]] = {}
+        # One slot per story being generated: requests for it wait their turn.
+        self._inflight: dict[tuple[str, str, str], _Slot] = {}
 
     async def story_for(
         self, subject: EvidenceSubject, *, visitor: str, regenerate: bool = False
@@ -140,27 +149,31 @@ class QSOStoryService:
         key = subject_key(subject)
         slot = (key, template_ref, model)
 
-        lock, waiting = self._inflight.get(slot, (asyncio.Lock(), 0))
-        self._inflight[slot] = (lock, waiting + 1)
+        shared = self._inflight.setdefault(slot, _Slot())
+        shared.waiting += 1
         try:
-            async with lock:
+            async with shared.lock:
                 if not regenerate:
                     cached = await self._repository.latest(key, template_ref, model)
                     if cached is not None:
                         return StoryResult("cached", cached)
+                if shared.failure is not None:
+                    # A request just before this one failed (a slow or broken
+                    # provider): share its fallback rather than queueing for
+                    # another full attempt each (Story 10.3).
+                    return shared.failure
                 try:
                     story = await self._generate(
                         subject, key, model=model, visitor=visitor, regenerate=regenerate
                     )
                 except _NoStory as missing:
-                    return await self._fallback(key, missing)
+                    shared.failure = await self._fallback(key, missing)
+                    return shared.failure
                 return StoryResult("generated", story)
         finally:
-            lock, waiting = self._inflight[slot]
-            if waiting == 1:
+            shared.waiting -= 1
+            if shared.waiting == 0:
                 del self._inflight[slot]
-            else:
-                self._inflight[slot] = (lock, waiting - 1)
 
     async def _fallback(self, key: str, missing: _NoStory) -> StoryResult:
         previous = await self._repository.latest_any(key)

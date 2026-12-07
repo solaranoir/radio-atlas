@@ -308,3 +308,20 @@ async def test_a_spent_budget_serves_the_previous_story() -> None:
     assert result.story == unsettled.story
     assert result.message is not None and "00:00 UTC" in result.message
     assert paid.requests == []
+
+
+async def test_requests_waiting_on_a_failed_generation_share_its_fallback() -> None:
+    """With the provider down, waiters don't each queue for another full attempt."""
+
+    harness = Harness("not json", story_json())
+
+    results = await asyncio.gather(
+        *(harness.service.story_for(SUBJECT, visitor=f"v{n}") for n in range(5))
+    )
+
+    assert len(harness.provider.requests) == 1
+    assert {result.status for result in results} == {"unavailable"}
+    assert harness.service._inflight == {}
+    # Once they're served, the next request tries again.
+    later = await harness.service.story_for(SUBJECT, visitor="v9")
+    assert later.status == "generated"
