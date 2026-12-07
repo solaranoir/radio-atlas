@@ -13,6 +13,7 @@ doesn't show.
 | `GET /timeline` | [`Timeline_API.md`](./Timeline_API.md) |
 | `GET /anomalies`, `/anomalies/{id}`, `/anomalies/{id}/observations` | [`Anomaly_API.md`](./Anomaly_API.md) |
 | `POST /qso-stories`, `GET /qso-stories/{id}` (off by default) | [`QSO_Story_API.md`](./QSO_Story_API.md) |
+| `GET /forecasts/bands`, `/forecasts/stations` | [`Forecast_API.md`](./Forecast_API.md) |
 | `GET /health/replay` (not under `/api/v1`) | [`Replay_Monitoring.md`](../architecture/Replay_Monitoring.md) |
 | `GET /health`, `/health/noaa`, `/health/psk-reporter` (not under `/api/v1`) | OpenAPI only |
 

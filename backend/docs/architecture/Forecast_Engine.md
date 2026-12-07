@@ -180,8 +180,10 @@ uncertainty. Backtests (5.4) report each model's skill against it; a model
 that doesn't beat persistence isn't worth showing.
 
 `RADIO_ATLAS_FORECAST_MODEL` picks the default model (`seasonal_baseline`,
-or `persistence`). Requests can name either. Nothing calls the service yet:
-the forecast API is Epic 6.
+or `persistence`). Requests can name either. The
+[Forecast API](../api/Forecast_API.md) (Epic 6) serves forecasts through
+`ForecastCache` (`app/forecast/cache.py`), which computes each target's
+forecast once per rollup hour and shares it between concurrent requests.
 
 ### The baseline statistical model
 

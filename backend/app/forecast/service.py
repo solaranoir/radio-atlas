@@ -12,6 +12,7 @@ import asyncio
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from functools import lru_cache
+from typing import TYPE_CHECKING
 
 from app.analytics.aggregation.scheduler import HOURLY_RUN_OFFSET
 from app.config import get_settings
@@ -32,6 +33,9 @@ from app.forecast.outcomes import OPENING_HISTORY
 from app.forecast.persistence import PersistenceModel
 from app.infrastructure.database.session import create_session
 from app.logging.logger import get_logger
+
+if TYPE_CHECKING:
+    from app.forecast.cache import ForecastCache
 
 logger = get_logger(__name__)
 
@@ -152,3 +156,10 @@ def get_forecast_service() -> ForecastService:
         default=get_settings().radio_atlas_forecast_model,
         load=load_from_database,
     )
+
+
+@lru_cache
+def get_forecast_cache() -> ForecastCache:
+    from app.forecast.cache import ForecastCache
+
+    return ForecastCache(get_forecast_service())

@@ -5,7 +5,7 @@ from datetime import timedelta
 import pytest
 from sqlalchemy.orm import Session
 
-from app.forecast.history import load_inputs
+from app.forecast.history import active_bands, load_inputs
 from app.forecast.models import BandTarget, StationTarget
 from app.forecast.outcomes import HourlyActivity
 from tests.integration.analytics.test_evidence_scenarios import DAY, HOUR, Seed
@@ -60,3 +60,15 @@ def test_station_history(db_session: Session) -> None:
     )
 
     assert list(inputs.activity) == [HourlyActivity(through - HOUR, 25, 5)]
+
+
+def test_active_bands_are_those_heard_since(db_session: Session) -> None:
+    seed = Seed(db_session)
+    seed.band(DAY - HOUR, "6m", "FT8", 5)  # Too long ago.
+    seed.band(DAY, "15m", "FT8", 8)
+    seed.band(DAY + HOUR, "10m", "FT8", 9)
+    seed.band(DAY + 2 * HOUR, "10m", "FT8", 9)
+    seed.band(DAY + 2 * HOUR, "10m", "CW", 3)
+    seed.flush()
+
+    assert active_bands(db_session, DAY) == [("10m", "CW"), ("10m", "FT8"), ("15m", "FT8")]

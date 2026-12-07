@@ -93,3 +93,15 @@ def load_inputs(
         ingestion_start=first,
         collected=frozenset(collected),
     )
+
+
+def active_bands(session: Session, since: datetime) -> list[tuple[str, str]]:
+    """Band and mode pairs with rollups since ``since``: the ones worth forecasting."""
+
+    rows = session.execute(
+        select(AnalyticsBandHourly.band, AnalyticsBandHourly.mode)
+        .where(AnalyticsBandHourly.bucket_start >= since)
+        .distinct()
+        .order_by(AnalyticsBandHourly.band, AnalyticsBandHourly.mode)
+    ).all()
+    return [(band, mode) for band, mode in rows]
