@@ -24,6 +24,9 @@
 
 /* Like the app's other controls: dark buttons, and the nav's selected pill. */
 .segmented__option {
+    display: inline-flex;
+    align-items: center;
+
     height: 2.25rem;
     padding: 0 0.7rem;
 
@@ -118,6 +121,11 @@
     left: 0;
     z-index: 1;
 
+    display: flex;
+    align-items: center;
+
+    padding-left: 0.4rem;
+
     background: var(--chart-surface);
 }
 
@@ -139,6 +147,20 @@
 .forecast-grid__row.is-selected .forecast-grid__select {
     background: #152a40;
     font-weight: 600;
+}
+
+/* A band's identity colour, as a short line like the Statistics legend. */
+.forecast-key {
+    display: inline-block;
+    flex: none;
+
+    width: 12px;
+    height: 2px;
+    margin-right: 0.4rem;
+
+    border-radius: 1px;
+
+    vertical-align: middle;
 }
 
 .forecast-grid__cell {

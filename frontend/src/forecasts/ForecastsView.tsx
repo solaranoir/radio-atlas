@@ -3,6 +3,7 @@ import type { Forecast, Forecasts } from "../api/forecasts";
 import { AppNav } from "../AppNav";
 import { bandColor, SERIES_COLORS } from "../statistics/palette";
 import { ChartCard, DataTable } from "../statistics/charts/ChartCard";
+import { BandActivityForecast } from "./BandActivityForecast";
 import { ConfidenceLegend } from "./ConfidenceStrip";
 import { ForecastControls } from "./ForecastControls";
 import { ForecastDetail } from "./ForecastDetail";
@@ -132,6 +133,8 @@ export function ForecastsView() {
                 {nothing && !bands.loading && (
                     <p className="chart-card__message">No band can be forecast yet. Forecasts need about a month of history; each band's reason is listed above.</p>
                 )}
+
+                {shownForecasts.length > 0 && <BandActivityForecast forecasts={shownForecasts} loading={bands.loading} />}
 
                 {selected && <ForecastDetail forecast={selected} color={bandColor(selected.target.band ?? "")} loading={bands.loading} />}
             </div>

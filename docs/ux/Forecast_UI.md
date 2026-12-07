@@ -128,6 +128,23 @@ magnitude (chance of opening) across two ordered dimensions (band, hour).
 - **Legend** under the grid: the five-step ramp with its labels, and the
   three confidence line styles.
 
+## Band colours
+
+Wherever colour names a band, it uses the band's colour from the
+Statistics view (20m blue, 17m orange, 15m aqua, 12m yellow, 10m magenta,
+other bands grey), so a band looks the same on every view:
+
+- a short line in the band's colour beside each band button and each grid
+  row label, like the Statistics legend;
+- **Expected reports by band**, a card below the overview: one line per
+  band over the forecast hours (a band's modes summed), the forecast
+  counterpart of Statistics' "Band activity over time", with a legend and
+  a table;
+- the detail charts, in the selected band's colour.
+
+The heatmap cells stay on the single blue ramp: there colour means
+likelihood, not band.
+
 ## The detail panel
 
 For the selected band, or the looked-up station.

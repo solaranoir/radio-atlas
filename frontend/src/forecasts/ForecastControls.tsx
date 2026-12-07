@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { bandColor } from "../statistics/palette";
 import { DIRECTIONS, HORIZONS, MODES, type ForecastFilters } from "./filters";
 
 /** One row of controls above the charts; the URL follows them. */
@@ -49,6 +50,7 @@ export function ForecastControls({ filters, bands, onChange, callsignError }: {
                     <div className="segmented">
                         {bands.map((band) => (
                             <button key={band} type="button" className="segmented__option" aria-pressed={shown.has(band)} onClick={() => toggle(band)}>
+                                <span className="forecast-key" style={{ background: bandColor(band) }} aria-hidden="true" />
                                 {band}
                             </button>
                         ))}
