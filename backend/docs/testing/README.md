@@ -7,6 +7,7 @@
 | Anomaly detection (baselines, scoring, API) | [`Anomaly_Detection_Test_Plan.md`](./Anomaly_Detection_Test_Plan.md) |
 | Timeline API | [`Timeline_Test_Plan.md`](./Timeline_Test_Plan.md) |
 | Frontend integration (timeline, replay on the globe, anomalies, dashboard) | [`Frontend_Integration_Test_Plan.md`](./Frontend_Integration_Test_Plan.md) |
+| Frontend AI features (forecasts, QSO Story panel) | [`AI_Frontend_Test_Plan.md`](./AI_Frontend_Test_Plan.md) |
 
 Performance: [`Load_Test_Baselines.md`](./Load_Test_Baselines.md) (Story 8.3 load
 tests at Render's plan limits, with results and how to rerun them).
