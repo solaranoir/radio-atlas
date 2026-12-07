@@ -38,7 +38,7 @@ type and spacing.
 │                                                                             │
 │ ┌ Controls (one row) ─────────────────────────────────────────────────────┐ │
 │ │ Horizon [6h][12h][24h][48h]   Bands [20m][17m][15m][12m][10m]   Mode ▾ │ │
-│ │ Station [ K1ABC        ] [Sender ▾] [Look up]          Table view ☐     │ │
+│ │ Station [ K1ABC        ] [Sender ▾] [Look up]                           │ │
 │ └─────────────────────────────────────────────────────────────────────────┘ │
 │                                                                             │
 │ ┌ Overview ───────────────────────────────────────────────────────────────┐ │
@@ -175,7 +175,6 @@ One row above the charts, styled like the Statistics filters:
 | Bands | Toggle chips for each band heard recently | All on | `band` (repeated) |
 | Mode | FT8, FT4, CW, All | FT8 | `mode` |
 | Station | Callsign text box plus Sender/Receiver | Empty | `/forecasts/stations` |
-| Table view | Checkbox | Off | — |
 
 - Controls change the URL hash (`#/forecasts?horizon=48&band=10m`), so views
   can be linked and Back works.
@@ -186,9 +185,11 @@ One row above the charts, styled like the Statistics filters:
 
 ## Table view
 
-For screen readers, print and anyone who prefers numbers. It has one table
-per target: hour (UTC), chance, expected reports, range, confidence. It
-uses the same data, with no hidden values.
+For screen readers, print and anyone who prefers numbers. Every card has a
+"Show table" switch, as on the Statistics view. The overview's table lists
+each band's best hours and what "open" means. Each detail table has one row
+per hour: hour (UTC), chance, expected reports, range, confidence and why.
+It uses the same data, with no hidden values.
 
 ## States
 

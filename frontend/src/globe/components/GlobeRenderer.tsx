@@ -18,6 +18,7 @@ import { useGlobeStore } from "../state/globeStore";
 import { FilterPanel } from "./FilterPanel";
 import { AppNav } from "../../AppNav";
 import { GlobeLayout } from "./GlobeLayout";
+import { NextHoursCard } from "../../forecasts/NextHoursCard";
 import { InformationPanel } from "./InformationPanel";
 import { LayerControls } from "./LayerControls";
 import { MotionPreferenceControl } from "./MotionPreferenceControl";
@@ -231,11 +232,14 @@ export function GlobeRenderer() {
                 </>
             }
             rightPanel={
-                <InformationPanel
-                    selection={selection}
-                    observationCount={filteredObservations.length}
-                    anomalyCount={globeAnomalies.active.length}
-                />
+                <>
+                    <InformationPanel
+                        selection={selection}
+                        observationCount={filteredObservations.length}
+                        anomalyCount={globeAnomalies.active.length}
+                    />
+                    <NextHoursCard band={filters.band} mode={filters.mode} />
+                </>
             }
             bottomPanel={
                 <>

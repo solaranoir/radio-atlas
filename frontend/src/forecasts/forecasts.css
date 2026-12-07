@@ -1,0 +1,349 @@
+/*
+ * Forecasts view. Shares the statistics dashboard's tokens and chart styles;
+ * the probability ramp (presentation.ts) is validated against --chart-surface.
+ */
+.forecasts-view {
+    --warning: #fbb315;
+}
+
+/* Controls */
+
+.forecast-controls__set {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+
+    border: 0;
+}
+
+.segmented {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px;
+}
+
+.segmented__option {
+    height: 2.25rem;
+    padding: 0 0.7rem;
+
+    border: 1px solid var(--hairline);
+    border-radius: 6px;
+
+    color: var(--ink-secondary);
+    font: inherit;
+    font-size: 0.85rem;
+
+    background: var(--chart-surface);
+    cursor: pointer;
+}
+
+.segmented__option[aria-pressed="true"] {
+    border-color: #338ced;
+
+    color: var(--ink-primary);
+
+    background: #12304f;
+}
+
+.segmented__option:focus-visible,
+.forecast-grid__select:focus-visible,
+.forecast-grid__cell:focus-visible {
+    outline: 2px solid #9dc8f7;
+    outline-offset: 1px;
+}
+
+.forecast-controls__error {
+    flex-basis: 100%;
+    margin: 0;
+
+    color: var(--error);
+    font-size: 0.8rem;
+}
+
+.forecast-stale {
+    margin-left: 0.5rem;
+
+    color: var(--warning);
+}
+
+.forecast-retry {
+    align-self: flex-start;
+    width: auto;
+}
+
+/* Overview grid */
+
+.forecast-grid-wrap {
+    position: relative;
+
+    overflow-x: auto;
+}
+
+.forecast-grid {
+    display: grid;
+    gap: 2px;
+    align-items: center;
+
+    min-width: 36rem;
+
+    font-size: 0.8rem;
+}
+
+.forecast-grid__row {
+    display: contents;
+}
+
+.forecast-grid__corner,
+.forecast-grid__hour,
+.forecast-grid__best-head {
+    color: var(--ink-secondary);
+    font-variant-numeric: tabular-nums;
+}
+
+.forecast-grid__hour {
+    overflow: visible;
+
+    white-space: nowrap;
+}
+
+.forecast-grid__label {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+
+    background: var(--chart-surface);
+}
+
+.forecast-grid__select {
+    width: 100%;
+    padding: 0.25rem 0.4rem;
+
+    border: 0;
+    border-radius: 4px;
+
+    color: var(--ink-primary);
+    font: inherit;
+    text-align: left;
+
+    background: transparent;
+    cursor: pointer;
+}
+
+.forecast-grid__row.is-selected .forecast-grid__select {
+    background: #12304f;
+    font-weight: 600;
+}
+
+.forecast-grid__cell {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+
+    min-width: 16px;
+
+    cursor: pointer;
+}
+
+.forecast-grid__fill {
+    display: block;
+
+    height: 18px;
+
+    border-radius: 2px;
+}
+
+.forecast-grid__strip {
+    display: block;
+
+    height: 3px;
+}
+
+.forecast-grid__strip--high {
+    background: var(--ink-primary);
+}
+
+.forecast-grid__strip--medium {
+    background: repeating-linear-gradient(90deg, var(--ink-secondary) 0 4px, transparent 4px 7px);
+}
+
+.forecast-grid__best {
+    padding-left: 0.5rem;
+
+    color: var(--ink-primary);
+    white-space: nowrap;
+}
+
+.forecast-grid__message {
+    color: var(--ink-secondary);
+}
+
+/* Legend */
+
+.forecast-legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+
+    margin-top: 0.75rem;
+
+    color: var(--ink-secondary);
+    font-size: 0.75rem;
+}
+
+.forecast-legend__title {
+    color: var(--ink-primary);
+}
+
+.forecast-legend__ramp,
+.forecast-legend__confidence {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+
+    margin: 0;
+    padding: 0;
+
+    list-style: none;
+}
+
+.forecast-legend__ramp li,
+.forecast-legend__confidence li {
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
+}
+
+.forecast-legend__swatch {
+    width: 14px;
+    height: 14px;
+
+    border-radius: 2px;
+}
+
+/* Charts */
+
+.confidence-strip {
+    stroke-width: 3;
+}
+
+.confidence-strip--high {
+    stroke: var(--ink-primary);
+}
+
+.confidence-strip--medium {
+    stroke: var(--ink-secondary);
+    stroke-dasharray: 4 3;
+}
+
+.forecast-reference {
+    stroke: var(--ink-secondary);
+    stroke-width: 1;
+    stroke-dasharray: 4 4;
+}
+
+.forecast-range {
+    opacity: 0.22;
+}
+
+/* Confidence reasons can be long: let forecast tooltips wrap. */
+.forecasts-view .chart-tooltip,
+.forecast-grid-wrap .chart-tooltip {
+    max-width: 17rem;
+}
+
+.forecasts-view .chart-tooltip__row {
+    align-items: baseline;
+
+    white-space: normal;
+}
+
+.forecast-columns__hover {
+    fill: rgba(148, 184, 216, 0.08);
+}
+
+/* Detail */
+
+.forecast-detail {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+.forecast-detail__title {
+    margin: 0;
+
+    font-size: 1.1rem;
+}
+
+.forecast-detail__opening {
+    margin: 0;
+
+    font-size: 0.95rem;
+}
+
+.forecast-detail__method {
+    color: var(--ink-secondary);
+    font-size: 0.8rem;
+}
+
+.forecast-detail__method-title {
+    margin: 0 0 0.25rem;
+
+    color: var(--ink-primary);
+    font-size: 0.85rem;
+}
+
+.forecast-detail__method ul,
+.forecast-detail__method p {
+    margin: 0.25rem 0;
+}
+
+/* The globe's "Next hours" card */
+
+.next-hours {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+
+    margin-top: 0.75rem;
+}
+
+.next-hours__label,
+.next-hours__message {
+    margin: 0;
+
+    font-size: 0.75rem;
+}
+
+.next-hours__message {
+    opacity: 0.7;
+}
+
+.next-hours__strip {
+    display: grid;
+    grid-template-columns: repeat(12, 1fr);
+    gap: 2px;
+
+    margin: 0.35rem 0 0;
+    padding: 0;
+
+    list-style: none;
+}
+
+.next-hours__cell {
+    height: 12px;
+
+    border-radius: 2px;
+}
+
+.next-hours__link {
+    color: #9dc8f7;
+    font-size: 0.75rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .forecasts-view * {
+        transition: none !important;
+    }
+}
