@@ -170,6 +170,7 @@ def story_check(bundle: EvidenceBundle) -> Callable[[CompletionResponse], str | 
         problems = check_story(output, bundle)
         return f"story breaks its contract: {'; '.join(problems)}" if problems else None
 
+    check.__name__ = "story_contract"  # How logs name it.
     return check
 
 

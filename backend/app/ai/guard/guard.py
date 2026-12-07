@@ -25,7 +25,7 @@ import asyncio
 import random
 import time
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from decimal import Decimal
 
@@ -63,6 +63,24 @@ class GuardPolicy:
 
 def _today() -> date:
     return datetime.now(UTC).date()
+
+
+def check_name(check: OutputCheck) -> str:
+    return getattr(check, "__name__", type(check).__name__)
+
+
+@dataclass
+class _Call:
+    """What one ``complete`` call did, for its summary log."""
+
+    attempts: int = 0
+    model: str | None = None
+    input_tokens: int = 0
+    output_tokens: int = 0
+    provider_latency_ms: int = 0
+    cost: Decimal = Decimal(0)
+    # Each output check by name: "passed", or why it rejected the answer.
+    checks: dict[str, str] = field(default_factory=dict)
 
 
 class GuardedModel:
@@ -107,6 +125,29 @@ class GuardedModel:
         charged to the budget like any call, but not to the rate limits again.
         """
 
+        call = _Call()
+        started = self._clock()
+        try:
+            response = await self._complete(
+                request, call, visitor, regeneration_of, checks, follow_up
+            )
+        except AIUnavailableError as error:
+            self._summary(
+                error.reason, request, call, started, follow_up, regeneration_of, str(error)
+            )
+            raise
+        self._summary("completed", request, call, started, follow_up, regeneration_of)
+        return response
+
+    async def _complete(
+        self,
+        request: CompletionRequest,
+        call: _Call,
+        visitor: str,
+        regeneration_of: str | None,
+        checks: Sequence[OutputCheck],
+        follow_up: bool,
+    ) -> CompletionResponse:
         blocked = None if follow_up else self.limiter.check(visitor, regeneration_of)
         if blocked is not None:
             limit, wait = blocked
@@ -122,18 +163,22 @@ class GuardedModel:
         if not follow_up:
             self.limiter.record(visitor, regeneration_of)
 
-        response = await self._attempts(request, price)
+        response = await self._attempts(request, price, call)
         for check in (*self.checks, *checks):
             reason = check(response)
+            call.checks[check_name(check)] = reason or "passed"
             if reason is not None:
                 self._log("rejected", request, response=response, reason=reason)
                 raise AIUnavailableError("output_rejected", reason)
         return response
 
-    async def _attempts(self, request: CompletionRequest, price: ModelPrice) -> CompletionResponse:
+    async def _attempts(
+        self, request: CompletionRequest, price: ModelPrice, call: _Call
+    ) -> CompletionResponse:
         policy = self.policy
         started = self._clock()
         for attempt in range(1, policy.max_attempts + 1):
+            call.attempts = attempt
             day = self._today()
             charge = price.worst_case(request)
             if charge and not await self.ledger.try_charge(
@@ -156,8 +201,14 @@ class GuardedModel:
                 cost = price.cost(response.usage)
                 if charge > cost:
                     await self.ledger.refund(day, charge - cost)
+                call.model = response.model
+                call.input_tokens += response.usage.input_tokens
+                call.output_tokens += response.usage.output_tokens
+                call.provider_latency_ms += response.latency_ms
+                call.cost += cost
                 self._log("completed", request, response=response, attempt=attempt, cost=cost)
                 reason = validate_output(response, request)
+                call.checks["validate_output"] = reason or "passed"
                 if reason is not None:
                     self._log("rejected", request, response=response, reason=reason)
                     raise AIUnavailableError(
@@ -214,6 +265,7 @@ class GuardedModel:
             "operation": "ai_call",
             "outcome": outcome,
             "purpose": request.purpose,
+            "template": request.template,
             "provider": self.provider.name,
         }
         if attempt is not None:
@@ -232,3 +284,46 @@ class GuardedModel:
             extra["reason"] = reason
         level = logger.info if outcome == "completed" else logger.warning
         level("AI call %s", outcome, extra=extra)
+
+    def _summary(
+        self,
+        outcome: str,
+        request: CompletionRequest,
+        call: _Call,
+        started: float,
+        follow_up: bool,
+        regeneration_of: str | None,
+        detail: str | None = None,
+    ) -> None:
+        """One record per ``complete`` call, whatever happened.
+
+        Never includes the prompt, the answer or the visitor: only what the
+        call was for, how long it took, what it used and what the checks said.
+        """
+
+        extra: dict[str, object] = {
+            "operation": "ai_request",
+            "outcome": outcome,
+            "purpose": request.purpose,
+            "template": request.template,
+            "template_hash": request.template_hash,
+            "provider": self.provider.name,
+            "model": call.model or self.provider.model_for(request),
+            "attempts": call.attempts,
+            "input_tokens": call.input_tokens,
+            "output_tokens": call.output_tokens,
+            "cost_usd": str(call.cost),
+            "latency_ms": round((self._clock() - started) * 1000),
+            "provider_latency_ms": call.provider_latency_ms,
+            "checks": dict(call.checks),
+            "follow_up": follow_up,
+            "regeneration": regeneration_of is not None,
+        }
+        if detail is not None:
+            extra["detail"] = detail
+        if outcome == "completed":
+            logger.info("AI request completed", extra=extra)
+        elif outcome == "budget_exhausted":
+            logger.error("AI request refused: daily budget reached", extra=extra)
+        else:
+            logger.warning("AI request %s", outcome, extra=extra)

@@ -44,7 +44,8 @@ class CompletionRequest(_Frozen):
     asks for output that matches a JSON Schema; providers that cannot enforce
     it still pass it on as an instruction, and callers validate the result.
     ``purpose`` names the feature (for example ``qso_story``) for logs and
-    cost reports; it is not sent to the model.
+    cost reports, and ``template`` and ``template_hash`` the prompt it came
+    from; none of them is sent to the model.
     """
 
     system: str = ""
@@ -54,6 +55,9 @@ class CompletionRequest(_Frozen):
     model: str | None = None
     json_schema: dict[str, Any] | None = None
     purpose: str = Field(default="unspecified", min_length=1, max_length=64)
+    # The prompt template and its content hash, for logs; not sent to the model.
+    template: str | None = Field(default=None, max_length=80)
+    template_hash: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
     @model_validator(mode="after")
     def _starts_with_user(self) -> CompletionRequest:
@@ -64,7 +68,7 @@ class CompletionRequest(_Frozen):
     def fingerprint(self) -> str:
         """SHA-256 of everything sent to the model: the key for recorded responses."""
 
-        payload = self.model_dump(mode="json", exclude={"purpose"})
+        payload = self.model_dump(mode="json", exclude={"purpose", "template", "template_hash"})
         canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(canonical.encode()).hexdigest()
 
