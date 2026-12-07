@@ -33,6 +33,15 @@ def test_every_shipped_version_and_purpose_is_cataloged() -> None:
         assert f"| `{purpose}` | `{ref}` |" in catalog, f"{purpose} selection not cataloged"
 
 
+def test_every_template_names_its_consumers_and_limitations() -> None:
+    catalog = CATALOG.read_text()
+
+    for template in LIBRARY.templates.values():
+        section = catalog.split(f"## {template.id}\n", 1)[1].split("\n## ", 1)[0]
+        assert "### Used by" in section, f"{template.id} doesn't say what uses it"
+        assert "### Known limitations" in section, f"{template.id} has no known limitations"
+
+
 def _objects(schema: dict[str, Any], path: str = "schema") -> list[tuple[str, dict[str, Any]]]:
     found = [(path, schema)] if schema.get("type") == "object" else []
     for name, child in schema.get("properties", {}).items():

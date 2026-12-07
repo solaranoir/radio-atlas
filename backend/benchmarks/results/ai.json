@@ -1,0 +1,133 @@
+{
+  "recorded_at": "2026-12-07T05:09:09+00:00",
+  "scale": 1.0,
+  "note": "All times in seconds of scaled time; multiply latencies by 1/scale for real time.",
+  "model_seconds": 4.0,
+  "stories": {
+    "distinct_events_20": {
+      "latency": {
+        "count": 20,
+        "p50_ms": 3923.7,
+        "p95_ms": 4659.0,
+        "max_ms": 4730.5
+      },
+      "statuses": {
+        "generated": 20
+      },
+      "reasons": {},
+      "model_calls": 20,
+      "peak_concurrent_model_calls": 20
+    },
+    "one_event_100": {
+      "concurrent": {
+        "latency": {
+          "count": 100,
+          "p50_ms": 3428.3,
+          "p95_ms": 3428.7,
+          "max_ms": 3428.7
+        },
+        "statuses": {
+          "generated": 1,
+          "cached": 99
+        },
+        "reasons": {},
+        "model_calls": 1,
+        "peak_concurrent_model_calls": 1
+      },
+      "afterwards_cached": {
+        "count": 100,
+        "p50_ms": 0.0,
+        "p95_ms": 0.0,
+        "max_ms": 0.2
+      }
+    },
+    "provider_slower_than_timeout_10": {
+      "latency": {
+        "count": 10,
+        "p50_ms": 120083.9,
+        "p95_ms": 120085.4,
+        "max_ms": 120085.4
+      },
+      "statuses": {
+        "unavailable": 10
+      },
+      "reasons": {
+        "provider_unavailable": 10
+      },
+      "model_calls": 20,
+      "peak_concurrent_model_calls": 10,
+      "deadline_seconds": 120.0
+    },
+    "one_event_provider_slow_50": {
+      "latency": {
+        "count": 50,
+        "p50_ms": 120013.6,
+        "p95_ms": 120013.7,
+        "max_ms": 120014.6
+      },
+      "statuses": {
+        "unavailable": 50
+      },
+      "reasons": {
+        "provider_unavailable": 50
+      },
+      "model_calls": 2,
+      "peak_concurrent_model_calls": 1,
+      "deadline_seconds": 120.0
+    },
+    "provider_failing_30_percent_20": {
+      "latency": {
+        "count": 20,
+        "p50_ms": 4478.4,
+        "p95_ms": 9456.0,
+        "max_ms": 10064.4
+      },
+      "statuses": {
+        "generated": 20
+      },
+      "reasons": {},
+      "model_calls": 28,
+      "peak_concurrent_model_calls": 20,
+      "failure_rate": 0.3
+    }
+  },
+  "forecasts": {
+    "clients": 50,
+    "cold": {
+      "latency": {
+        "count": 50,
+        "p50_ms": 1787.1,
+        "p95_ms": 1788.2,
+        "max_ms": 1818.3
+      },
+      "statuses": {
+        "200": 50
+      },
+      "history_loads_so_far": 5
+    },
+    "warm_1": {
+      "latency": {
+        "count": 50,
+        "p50_ms": 34.9,
+        "p95_ms": 42.2,
+        "max_ms": 43.0
+      },
+      "statuses": {
+        "200": 50
+      },
+      "history_loads_so_far": 5
+    },
+    "warm_2": {
+      "latency": {
+        "count": 50,
+        "p50_ms": 32.9,
+        "p95_ms": 35.8,
+        "max_ms": 36.6
+      },
+      "statuses": {
+        "200": 50
+      },
+      "history_loads_so_far": 5
+    }
+  }
+}
