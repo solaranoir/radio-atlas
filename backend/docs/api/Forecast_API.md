@@ -118,3 +118,15 @@ Errors use the API's standard envelope:
 
 A band that is a real amateur band but isn't ingested, or a station never
 heard, is not an error: it is listed under `unavailable`.
+
+## Tests
+
+- `tests/unit/api/test_forecasts.py`: the endpoint handlers on the real
+  forecast service with an in-memory history. It covers scoping,
+  unavailable targets, horizon and model choice, caching, every
+  validation error, broken forecasts, and the cache on its own.
+- `tests/integration/forecast/test_forecast_api.py`: the API against
+  Postgres and the real engine. Bands and stations are forecast from
+  seeded rollups, incomplete hours aren't read, and invalid requests are
+  rejected before any query. Every response is checked against the
+  published OpenAPI schema: types, required fields and no extra fields.
