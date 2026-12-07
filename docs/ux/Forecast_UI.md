@@ -89,19 +89,27 @@ magnitude (chance of opening) across two ordered dimensions (band, hour).
 - **Columns** are UTC hours from the next whole hour, labelled every 3
   hours (every 6 at 48 hours). The local time of the first hour is shown
   in the subtitle.
-- **Cell fill** is the opening probability on one sequential blue ramp,
-  in five steps, darkest (nearest the surface) for the least likely.
-  One hue for one magnitude: band colours are not used here, because
-  colour would then mean two things. The ramp passes the dataviz palette
-  checker on the chart surface `#0b1826` (ordinal mode: monotone
-  lightness, visible steps, darkest step at 2.08:1):
+- **Cell fill** is the opening probability on one sequential blue ramp
+  in five steps that rises out of the chart surface: unlikely hours fade
+  into the background and likely hours stand out, without the grid
+  becoming a wall of colour. One hue for one magnitude: band colours are
+  not used here, because colour would then mean two things. The brightest
+  step stays at the level of the Statistics view's series blue, so the
+  views read as one app.
 
   | Chance | 0–20% | 20–40% | 40–60% | 60–80% | 80–100% |
   | --- | --- | --- | --- | --- | --- |
-  | Fill | `#0f4a96` | `#1b64be` | `#338ced` | `#6aabf1` | `#b6d5f8` |
+  | Fill | `#13263b` | `#0f4a96` | `#1b64be` | `#257de0` | `#519ced` |
+
+  The four upper steps pass the dataviz palette checker on the chart
+  surface `#0b1826` as an ordinal ramp: one hue, monotone lightness,
+  visible steps, and the 20–40% step at 2.08:1. The 0–20% step sits
+  close to the surface (1.17:1) on purpose, because near-zero may recede
+  on a magnitude scale. Its legend swatch has a hairline so the key stays
+  readable, and the table view and tooltips give every value in words.
 - **Cells** are at least 16 × 16 px with a 2px surface gap.
-- **Confidence strip:** a 3px line under each cell. Solid in primary ink
-  for high, dashed in secondary ink for medium, absent for low. It's a
+- **Confidence strip:** a 2px line in secondary ink under each cell:
+  solid for high, dashed for medium, absent for low. It's a
   second channel that never changes the cell's colour, so magnitude and
   certainty can't be confused. The legend names all three.
 - **Best hours:** at the row's end, the longest run of hours at 50% or
@@ -157,7 +165,7 @@ probability itself:
 
 | Level | Strip | Words in the tooltip |
 | --- | --- | --- |
-| high | Solid line, primary ink | "High confidence" and the first reason |
+| high | Solid line, secondary ink | "High confidence" and the first reason |
 | medium | Dashed line, secondary ink | "Medium confidence" and the reason |
 | low | No line | "Low confidence" and the reason, for example "No data for the last 14 hours" |
 
