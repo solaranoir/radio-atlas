@@ -1,14 +1,16 @@
 import { useSyncExternalStore } from "react";
 
-export type AppView = "globe" | "statistics";
+export type AppView = "globe" | "statistics" | "forecasts";
 
 export const VIEW_HASH: Record<AppView, string> = {
     globe: "#/",
     statistics: "#/statistics",
+    forecasts: "#/forecasts",
 };
 
 export function viewForHash(hash: string): AppView {
-    return hash.replace(/^#\/?/, "").split(/[/?]/)[0] === "statistics" ? "statistics" : "globe";
+    const view = hash.replace(/^#\/?/, "").split(/[/?]/)[0];
+    return view === "statistics" || view === "forecasts" ? view : "globe";
 }
 
 function subscribe(onChange: () => void): () => void {
