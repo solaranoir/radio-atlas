@@ -1,8 +1,10 @@
 import os
 from collections.abc import Iterator
+from unittest.mock import patch
 
 import pytest
 
+from app.ai.guard.usage import MemoryUsageRecorder
 from app.logging.jobs import reset_failure_counts
 from app.replay.monitoring import replay_monitor
 
@@ -36,3 +38,14 @@ def _independent_replay_monitor() -> Iterator[None]:
     replay_monitor.reset()
     yield
     replay_monitor.reset()
+
+
+@pytest.fixture(autouse=True)
+def _memory_ai_usage() -> Iterator[MemoryUsageRecorder]:
+    """AI usage is counted per process; count it in memory, per test.
+
+    Tests that check the database recorder build their own.
+    """
+    recorder = MemoryUsageRecorder()
+    with patch("app.ai.guard.factory._usage", recorder):
+        yield recorder

@@ -1,16 +1,27 @@
-from datetime import UTC, datetime, timedelta
-from typing import Annotated
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Response, status
 from pydantic import BaseModel
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.ai.guard.usage import (
+    BASELINE_DAYS,
+    BUDGET_WARNING_SHARE,
+    Usage,
+    load_usage,
+    spikes,
+)
 from app.api.dependencies import get_db
+from app.config import Settings, get_settings
 from app.health import (
     HealthStatus,
     noaa_health,
     psk_reporter_health,
 )
+from app.infrastructure.database.models import AISpendDay
 from app.logging.logger import get_logger
 from app.replay.monitoring import replay_monitor
 from app.replay.session.persistence import count_replay_sessions
@@ -180,4 +191,128 @@ def get_replay_health(
             latency_max_ms=snapshot.frames.max_ms,
         ),
         errors=ReplayErrorStatsResponse(**vars(snapshot.errors)),
+    )
+
+
+# AI usage and cost (Phase 4 Story 10.2)
+
+
+class AIBudgetResponse(BaseModel):
+    day: date
+    budget_usd: Decimal
+    spent_usd: Decimal
+    remaining_usd: Decimal
+    used_share: float
+    # Model attempts charged today, and attempts the budget refused.
+    attempts: int
+    refused: int
+
+
+class AIUsageResponse(BaseModel):
+    name: str
+    requests: int
+    failures: int
+    input_tokens: int
+    output_tokens: int
+    cost_usd: Decimal
+
+
+class AIDayResponse(BaseModel):
+    day: date
+    spent_usd: Decimal
+    requests: int
+
+
+class AIHealthResponse(BaseModel):
+    # ok, warning (80% of budget or a usage spike), exhausted (the budget
+    # refused a call today), or disabled (QSO Stories are off).
+    status: Literal["ok", "warning", "exhausted", "disabled"]
+    stories_enabled: bool
+    provider: str
+    model: str
+    budget: AIBudgetResponse
+    # Today, per feature (request purpose) and per AI endpoint.
+    features: list[AIUsageResponse]
+    endpoints: list[AIUsageResponse]
+    # Oldest first, today included.
+    last_7_days: list[AIDayResponse]
+    alerts: list[str]
+
+
+def _usage(rows: list[Usage]) -> list[AIUsageResponse]:
+    return [
+        AIUsageResponse(
+            name=row.name,
+            requests=row.requests,
+            failures=row.failures,
+            input_tokens=row.input_tokens,
+            output_tokens=row.output_tokens,
+            cost_usd=row.cost_usd,
+        )
+        for row in rows
+    ]
+
+
+@router.get("/ai", response_model=AIHealthResponse)
+def get_ai_health(
+    session: Annotated[Session, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> AIHealthResponse:
+    """Today's AI spend against the daily budget, usage per feature and endpoint, and alerts."""
+
+    today = datetime.now(UTC).date()
+    first = today - timedelta(days=BASELINE_DAYS)
+    spend = {
+        row.day: row
+        for row in session.scalars(select(AISpendDay).where(AISpendDay.day >= first)).all()
+    }
+    usage = load_usage(session, first, today)
+    budget = settings.radio_atlas_ai_daily_budget_usd
+    current = spend.get(today)
+    spent = current.spent_usd if current else Decimal(0)
+    refused = current.refused_count if current else 0
+    used = float(spent / budget) if budget else 0.0
+
+    alerts = [f"Usage spike: {name}" for name in spikes(usage, today)]
+    if budget and spent >= BUDGET_WARNING_SHARE * budget:
+        alerts.insert(0, f"Spend is {used:.0%} of the daily budget")
+    if refused:
+        alerts.insert(0, f"The budget refused {refused} call(s) today")
+
+    status: Literal["ok", "warning", "exhausted", "disabled"]
+    if refused:
+        status = "exhausted"
+    elif alerts:
+        status = "warning"
+    elif not settings.radio_atlas_qso_stories_enabled:
+        status = "disabled"
+    else:
+        status = "ok"
+
+    days = [first + timedelta(days=n) for n in range(1, BASELINE_DAYS + 1)]
+    return AIHealthResponse(
+        status=status,
+        stories_enabled=settings.radio_atlas_qso_stories_enabled,
+        provider=settings.radio_atlas_ai_provider,
+        model=settings.radio_atlas_ai_model,
+        budget=AIBudgetResponse(
+            day=today,
+            budget_usd=budget,
+            spent_usd=spent,
+            remaining_usd=max(budget - spent, Decimal(0)),
+            used_share=round(used, 4),
+            attempts=current.attempt_count if current else 0,
+            refused=refused,
+        ),
+        features=_usage([r for r in usage if r.day == today and r.kind == "feature"]),
+        endpoints=_usage([r for r in usage if r.day == today and r.kind == "endpoint"]),
+        last_7_days=[
+            AIDayResponse(
+                day=day,
+                spent_usd=spend[day].spent_usd if day in spend else Decimal(0),
+                requests=sum(r.requests for r in usage if r.day == day and r.kind == "feature"),
+            )
+            for day in days
+        ],
+        alerts=alerts,
     )
