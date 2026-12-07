@@ -9,12 +9,13 @@ from unittest.mock import patch
 import pytest
 from fastapi.testclient import TestClient
 
-from app.api.routes.forecasts import select_bands
+from app.api.routes.forecasts import ForecastsResponse, select_bands
 from app.forecast.base import ForecastUnavailableError
 from app.forecast.cache import ForecastCache
 from app.forecast.inputs import ForecastInputs
-from app.forecast.models import BandTarget, StationTarget
+from app.forecast.models import BandTarget, ForecastContractError, StationTarget
 from app.forecast.outcomes import HourlyActivity
+from app.forecast.persistence import PersistenceModel
 from app.forecast.service import ForecastService, default_models, get_forecast_cache
 from app.main import create_app
 
@@ -163,15 +164,107 @@ def test_forecasts_are_cached_until_the_next_rollup(client: TestClient, clock: C
     assert first.headers["Cache-Control"] == "public, max-age=3300"
 
 
+@pytest.mark.parametrize("horizon", [0, -3, 49, 72])
+def test_unsupported_horizons_say_so(client: TestClient, horizon: int) -> None:
+    for response in (
+        bands(client, horizon_hours=horizon),
+        client.get(
+            "/api/v1/forecasts/stations", params={"callsign": "K1ABC", "horizon_hours": horizon}
+        ),
+    ):
+        assert response.status_code == 422
+        assert response.json()["error"] == {
+            "code": "unsupported_horizon",
+            "message": f"horizon_hours must be between 1 and 48; got {horizon}",
+        }
+
+
 @pytest.mark.parametrize(
-    "params",
-    [{"horizon_hours": 0}, {"horizon_hours": 49}, {"model": "voacap"}, {"horizon_hours": "x"}],
+    ("params", "field"),
+    [
+        ({"horizon_hours": "x"}, "horizon_hours"),
+        ({"model": "voacap"}, "model"),
+        ({"band": "11m"}, "band"),
+        ({"band": "20"}, "band"),
+        ({"band": ["10m"] * 21}, "band"),
+        ({"mode": "FT 8"}, "mode"),
+        ({"mode": "<script>"}, "mode"),
+        ({"mode": "A" * 17}, "mode"),
+    ],
 )
-def test_out_of_range_parameters_are_422(client: TestClient, params: dict[str, Any]) -> None:
+def test_malformed_band_parameters_are_rejected(
+    client: TestClient, params: dict[str, Any], field: str
+) -> None:
     response = bands(client, **params)
 
     assert response.status_code == 422
-    assert response.json()["error"]["code"] == "validation_error"
+    error = response.json()["error"]
+    assert error["code"] == "validation_error"
+    assert error["details"][0]["loc"] == ["query", field]
+
+
+@pytest.mark.parametrize("callsign", ["", "K1 ABC", "/K1ABC", "K1ABC//P", "A" * 33, "K1ABC;DROP"])
+def test_malformed_callsigns_are_rejected(client: TestClient, callsign: str) -> None:
+    response = client.get("/api/v1/forecasts/stations", params={"callsign": callsign})
+
+    assert response.status_code == 422
+    assert response.json()["error"]["details"][0]["loc"] == ["query", "callsign"]
+
+
+def test_portable_callsigns_and_band_case_are_accepted(client: TestClient) -> None:
+    station = client.get("/api/v1/forecasts/stations", params={"callsign": " k1abc/p "})
+    band = bands(client, band=" 15M ", mode="ft8")
+
+    assert station.status_code == 200
+    assert station.json()["unavailable"][0]["target"]["callsign"] == "K1ABC/P"
+    assert [f["target"]["label"] for f in band.json()["forecasts"]] == ["15m FT8"]
+
+
+def test_a_model_that_cant_reach_the_horizon_is_a_request_error(clock: Clock) -> None:
+    class Short(PersistenceModel):
+        max_horizon_hours = 12
+
+    short = Short()
+    cache = ForecastCache(
+        ForecastService({"persistence": short}, default="persistence", load=history, now=clock),
+        now=clock,
+    )
+    app = create_app()
+    app.dependency_overrides[get_forecast_cache] = lambda: cache
+
+    with patch("app.api.routes.forecasts._active", return_value=ACTIVE):
+        response = TestClient(app).get("/api/v1/forecasts/bands", params={"horizon_hours": 24})
+
+    assert response.status_code == 422
+    assert response.json()["error"] == {
+        "code": "unsupported_horizon",
+        "message": "persistence forecasts at most 12 hours ahead",
+    }
+
+
+def test_a_broken_forecast_is_reported_not_served(client: TestClient) -> None:
+    with patch.object(
+        ForecastService, "forecast", side_effect=ForecastContractError(["hours out of order"])
+    ):
+        response = bands(client, band="15m")
+
+    assert response.status_code == 200
+    assert response.json()["forecasts"] == []
+    assert response.json()["unavailable"][0]["reason"] == "forecast_failed"
+    assert "consistency checks" in response.json()["unavailable"][0]["message"]
+
+
+def test_every_response_matches_its_schema(client: TestClient) -> None:
+    schema = client.get("/openapi.json").json()
+    fields = schema["components"]["schemas"]["ForecastsResponse"]["properties"]
+    assert set(fields) == {"forecasts", "unavailable"}
+
+    for response in (
+        bands(client),
+        bands(client, band="160m"),
+        client.get("/api/v1/forecasts/stations", params={"callsign": "K1ABC"}),
+    ):
+        ForecastsResponse.model_validate(response.json())
 
 
 def test_a_callsign_is_required(client: TestClient) -> None:
