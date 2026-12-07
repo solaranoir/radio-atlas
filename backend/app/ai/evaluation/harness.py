@@ -62,6 +62,8 @@ from app.infrastructure.database.models import (
 )
 
 SCORER = "code"
+# The forecast model skill is measured against (Story 5.4).
+REFERENCE_MODEL = "persistence"
 
 # Forecast thresholds, as the rubric's levels state them.
 SKILL_CLEARLY_BETTER = 0.15
@@ -336,10 +338,16 @@ def score_forecast(score: ModelScore) -> tuple[list[CriterionScore], dict[str, A
     return scores, metrics
 
 
-def evaluate_forecast(score: ModelScore, *, version: str, rubric: Rubric = RUBRIC) -> Result:
-    """A forecast model's automatic evaluation from its backtest."""
+def evaluate_forecast(
+    score: ModelScore, *, version: str, reference: bool = False, rubric: Rubric = RUBRIC
+) -> Result:
+    """A forecast model's automatic evaluation from its backtest.
+
+    ``reference`` marks the model skill is measured against (persistence).
+    """
 
     scores, metrics = score_forecast(score)
+    metrics["reference"] = reference
     return Result(
         output="forecast",
         ref=f"{score.model}@{version}",
@@ -606,6 +614,9 @@ def _finish(session: Session, results: list[Result], *, escalate: bool, rubric: 
     if escalate:
         queue = ReviewQueue(session, rubric=rubric)
         for result in results:
+            # The reference model is a yardstick: reported, never queued.
+            if result.metrics.get("reference"):
+                continue
             if queue.escalate(result.ref, result.evaluation) is not None:
                 escalated += 1
     return Run(id=run_id, results=tuple(results), escalated=escalated)
@@ -671,16 +682,24 @@ def run_forecasts(
     versions: Mapping[str, str],
     *,
     escalate: bool = True,
+    reference: str = REFERENCE_MODEL,
     rubric: Rubric = RUBRIC,
 ) -> Run:
     """Evaluate each model's backtest, store the results, and queue failing models.
 
     ``versions`` maps each model's name to its version. The reference model
-    (persistence) has no skill score of its own, so it comes out incomplete.
+    (persistence) is what skill is measured against, so it has no skill
+    score of its own. It's evaluated and reported like the others, but
+    never queued: it isn't served, and a reviewer can't change it.
     """
 
     results = [
-        evaluate_forecast(score, version=versions.get(score.model, "unknown"), rubric=rubric)
+        evaluate_forecast(
+            score,
+            version=versions.get(score.model, "unknown"),
+            reference=score.model == reference,
+            rubric=rubric,
+        )
         for score in scores
     ]
     return _finish(session, results, escalate=escalate, rubric=rubric)
@@ -698,7 +717,10 @@ def render_run(run: Run) -> str:
     for result in run.results:
         evaluation = result.evaluation
         score = "n/a" if evaluation.score is None else f"{evaluation.score:.2f}"
-        lines.append(f"- `{result.ref}` ({result.version}): {evaluation.verdict}, {score}")
+        note = (
+            " (reference model: reported, never queued)" if result.metrics.get("reference") else ""
+        )
+        lines.append(f"- `{result.ref}` ({result.version}): {evaluation.verdict}, {score}{note}")
         lines += [f"  - {reason}" for reason in evaluation.reasons]
         lines += [
             f"  - {s.criterion}: {s.note}"

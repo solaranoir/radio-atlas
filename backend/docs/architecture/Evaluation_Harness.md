@@ -47,7 +47,7 @@ A criterion the backtest can't measure is left unscored rather than guessed. Tha
 - the forecast gives no activity ranges;
 - fewer than two confidence levels have at least 30 hours.
 
-Persistence is the reference model, so it has no skill score of its own and comes out `incomplete`.
+Persistence is the reference model: skill is measured against it, so it has no skill score of its own. It's scored on the other criteria and reported like any model, marked "reference model", but it's **never queued for review**. It isn't served, and a reviewer can't change it. On the exported production rollups (2026-12-07) it fails on calibration (error 0.151), which is expected of a yardstick. Without this rule it would be queued on every run.
 
 ## Verdicts
 
@@ -93,6 +93,22 @@ python -m app.ai.evaluation.harness_cli compare qso_story@1 qso_story@2
 - `compare` exits with 1 on a regression, so it can gate a template change, and with 2 if a version has no results.
 - `forecasts` runs the backtest on exported rollups, the same input as `app.forecast.backtest`, using the last 14 days by default.
 - Commands that need the database use the configured database URL. Run them where that is already set; the URL is never passed on the command line.
+
+## Running it on Render
+
+- **Where:** `stories` and `compare` run in the API service's Shell: in the Render Dashboard, open **radio-atlas-api** and then the **Shell** tab.
+- **Why there:**
+  - The service already has `RADIO_ATLAS_DATABASE_URL` set, so the database URL never leaves Render.
+  - The table exists once a deploy's `alembic upgrade head` has run.
+- **Directory:** the shell opens in `/code`, the image's working directory, which is where the command must run.
+- **Memory:** it shares the API's 512 MB instance. A run reads stored stories one query at a time and is light, but don't run it while a backfill is going.
+
+```sh
+python -m app.ai.evaluation.harness_cli stories --no-escalate   # a first, report-only look
+python -m app.ai.evaluation.harness_cli stories                 # store results; queue failures
+```
+
+`forecasts` isn't run on Render: it reads exported CSV rollups, which aren't on the instance. Run it locally on an export.
 
 ## What comes next
 

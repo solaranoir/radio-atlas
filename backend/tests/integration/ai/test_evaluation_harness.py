@@ -11,12 +11,14 @@ from app.ai.evaluation import harness_cli
 from app.ai.evaluation.harness import (
     EvaluationStore,
     Recorded,
+    render_run,
     run_forecasts,
     run_recorded,
     run_stories,
 )
 from app.ai.stories.models import QSOStory
 from app.ai.stories.repository import _story_json
+from app.forecast.backtest import Reliability
 from app.infrastructure.database.models import (
     EvaluationResultRecord,
     EvidenceBundleRecord,
@@ -146,6 +148,25 @@ def test_forecast_models_are_evaluated_and_a_failing_one_queued(session: Session
     assert queued(session) == [("worse@unknown", "critical_failure")]
     stored = EvaluationStore(session).results("forecast")
     assert next(r for r in stored if r.subject == "worse").metrics["skill"] == -0.1
+
+
+def test_the_reference_model_is_reported_but_never_queued(session: Session) -> None:
+    # Persistence is the yardstick: no skill of its own, and here badly calibrated.
+    persistence = model_score(
+        model="persistence",
+        skill=None,
+        reliability=(Reliability(0.9, 1.0, 100, 1.0, 0.7),),
+    )
+
+    run = run_forecasts(session, [persistence], {"persistence": "persistence-v2"})
+
+    (result,) = run.results
+    # Calibration scored 0, which alone would queue any other model.
+    assert result.evaluation.verdict == "review"
+    assert result.metrics["reference"] is True
+    assert run.escalated == 0
+    assert queued(session) == []
+    assert "(reference model: reported, never queued)" in render_run(run)
 
 
 def write_replies(path: Path, template: str, text: str) -> None:

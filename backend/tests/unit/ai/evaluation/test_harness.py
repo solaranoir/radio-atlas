@@ -213,6 +213,15 @@ def test_the_reference_model_has_no_skill_and_is_incomplete() -> None:
 
     assert result.evaluation.verdict == "incomplete"
     assert result.evaluation.missing == ("forecast.skill",)
+    assert result.metrics["reference"] is False
+
+
+def test_the_reference_model_is_marked() -> None:
+    result = evaluate_forecast(
+        model_score(model="persistence", skill=None), version="v1", reference=True
+    )
+
+    assert result.metrics["reference"] is True
 
 
 # Regression across versions
