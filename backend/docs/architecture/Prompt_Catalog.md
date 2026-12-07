@@ -7,20 +7,40 @@ what it returns, and its history. The format and rules are in
 each feature uses.
 
 A test (`tests/unit/ai/prompts/test_catalog.py`) fails if a shipped template
-version, or a selected purpose, is missing from this catalog, or if a
-version's hash here doesn't match the file.
+version, or a selected purpose, is missing from this catalog, if a
+version's hash here doesn't match the file, or if a template's section
+lacks its consumers or its known limitations.
+
+**Status (Story 9.2, reviewed 2026-12-07).** `qso_story@1` is the only
+shipped template, and QSO Stories are the only feature that calls a model.
+Forecasts are statistical and use no prompt
+([Forecast Engine](Forecast_Engine.md)). `qso_story_example` under
+`tests/unit/ai/prompts/fixtures/` is a test fixture, never shipped.
 
 ## Templates
 
 | Template | Purpose | Selected | Used by |
 | --- | --- | --- | --- |
-| [`qso_story`](#qso_story) | `qso_story` | `qso_story@1` | QSO Story generation (Epic 4) |
+| [`qso_story`](#qso_story) | `qso_story` | `qso_story@1` | [QSO Stories](QSO_Story_Contract.md), served by the [QSO Story API](../api/QSO_Story_API.md) |
 
 ## qso_story
 
 Explains one radio event (an anomaly, a time window or a path) to a general
 audience in three short sections, citing the evidence for every fact about
 the event.
+
+### Used by
+
+| Consumer | Where | What it relies on |
+| --- | --- | --- |
+| Generation | `QSOStoryService.story_for` (`app/ai/stories/service.py`) | Renders the selected version with `describe_subject` and the ranked bundle; parses the output as `StoryOutput` |
+| API | `POST /api/v1/qso-stories` ([QSO Story API](../api/QSO_Story_API.md)) | The stored story's sections, citations and confidence |
+| Contract checks | `story_check` and `check_story` ([QSO Story Contract](QSO_Story_Contract.md#rules-checked-in-code)) | The output schema, section order and length limits |
+| Grounding | `ground` and `REVISION_REQUEST` ([Grounding](QSO_Story_Contract.md#grounding)) | Numbers, times and dates copied from the evidence, never rounded |
+| Caching | `qso_stories` lookup by event, template version and model | A new version is a cache miss: stories regenerate on demand, not in bulk |
+| Evaluation and review | [Evaluation Rubric](Evaluation_Rubric.md) `story.*` criteria; [Human Review Workflow](Review_Workflow.md) | Stories are scored and reviewed against the version that wrote them (`provenance.template`) |
+| Logs and usage | `ai_request` records and `ai_usage_days` (feature `qso_story`) ([AI Provider Contract](AI_Provider_Contract.md#logs)) | `template` and `template_hash` on every call |
+| Selection | `selection.toml`, overridden by `RADIO_ATLAS_AI_PROMPTS` | Switching versions needs no code change |
 
 ### Inputs
 
@@ -66,9 +86,35 @@ the service tests. See [QSO Story Contract](QSO_Story_Contract.md#grounding).
 
 ### Known limitations
 
-- The prompt asks for "at most 12 words" and "one to three sentences"; the model may miss these, and the checks in Epic 4 reject rather than repair.
-- The `subject` line is written by code that doesn't exist until Story 4.2.
-- The [QSO Story Contract](QSO_Story_Contract.md) (Story 4.1) uses this structure unchanged; a test keeps `StoryOutput` and this schema in step.
+- **Untested against the live model.** Whether Claude Haiku 5.5 follows
+  this prompt well, and how often it needs the revision, is measured in
+  the paid evaluation (#239). Until then every result comes from the mock
+  provider and recorded responses.
+- **Length limits are rejected, not repaired.** The prompt asks for at
+  most 12 words and one to three sentences per section; `check_story`
+  allows some slack (16 words, 4 sentences) and rejects beyond it, which
+  costs the call.
+- **Only numbers, times and dates are checked in code.** Claims in words
+  ("rose sharply", "unusual") and causes are judged by reviewers and,
+  later, a model judge (rubric criteria `story.claims_supported` and
+  `story.causes_hedged`).
+- **No rounding.** "About 40,000" for 41,230 fails grounding by design.
+  Stories quote exact figures, which can read stiffly; a revision is spent
+  when the model rounds.
+- **The context section may use small whole numbers (0 to 10)** for general
+  scales such as Kp without citing them. A wrong scale fact in that range
+  isn't caught in code.
+- **Bounded evidence.** At most 40 items (about 3,000 input tokens). Events
+  with more relevant facts are explained from the highest-ranked ones; the
+  rest are not mentioned.
+- **Thinking shares `max_tokens`.** Haiku 5.5's thinking counts toward the
+  2,000-token limit; a long think can truncate the answer, which is
+  rejected (`output_rejected`), not retried.
+- **English only,** written for licensed amateurs who aren't propagation
+  experts.
+- **The subject line is one sanitised line** (`describe_subject`,
+  at most 300 characters; callsigns reduced to callsign characters), so
+  visitor text never reaches the prompt.
 
 ### History
 
