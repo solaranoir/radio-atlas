@@ -1,5 +1,6 @@
 import { useRef, useState, type CSSProperties } from "react";
 import type { DetectedAnomaly } from "../api/anomalies";
+import { StoryPanel } from "../stories/StoryPanel";
 import { AnomalyPopover } from "./AnomalyPopover";
 import { countLabel, dimensionLabel, severityStyle } from "./presentation";
 
@@ -22,6 +23,7 @@ interface GlobeAnomalyOverlayProps {
  */
 export function GlobeAnomalyOverlay({ anomalies, heading, error, unplaced }: GlobeAnomalyOverlayProps) {
     const [open, setOpen] = useState<{ ids: string[]; title: string } | null>(null);
+    const [story, setStory] = useState<DetectedAnomaly | null>(null);
     const opener = useRef<HTMLButtonElement | null>(null);
     if (!anomalies.length && !error)
         return null;
@@ -33,6 +35,14 @@ export function GlobeAnomalyOverlay({ anomalies, heading, error, unplaced }: Glo
     };
     const close = () => {
         setOpen(null);
+        opener.current?.focus();
+    };
+    const explain = (anomaly: DetectedAnomaly) => {
+        setOpen(null);
+        setStory(anomaly);
+    };
+    const closeStory = () => {
+        setStory(null);
         opener.current?.focus();
     };
     const selected = open ? anomalies.filter((anomaly) => open.ids.includes(anomaly.id)) : [];
@@ -55,7 +65,8 @@ export function GlobeAnomalyOverlay({ anomalies, heading, error, unplaced }: Glo
                 })}
                 {hidden > 0 && <li><button type="button" className="anomaly-chip" aria-haspopup="dialog" onClick={(event) => show(event.currentTarget, anomalies.map((a) => a.id), countLabel(anomalies.length))}>{hidden} more</button></li>}
             </ul>
-            {open && selected.length > 0 && <AnomalyPopover anomalies={selected} heading={open.title} onClose={close} />}
+            {open && selected.length > 0 && <AnomalyPopover anomalies={selected} heading={open.title} onClose={close} onExplain={explain} />}
+            {story && <StoryPanel storyKey={story.id} request={{ anomaly_id: story.id }} title={dimensionLabel(story)} onClose={closeStory} />}
         </section>
     );
 }
