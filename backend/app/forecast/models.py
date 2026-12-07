@@ -201,8 +201,10 @@ class Forecast(_Frozen):
     # The newest data the model used: nothing at or after this was seen.
     data_through: datetime
     model: ModelInfo
-    # The opening definition probabilities refer to (outcomes.py).
+    # The opening definition probabilities refer to (outcomes.py), and for
+    # a band the reports an hour it takes to be open under it.
     opening_definition: str
+    opening_threshold: float | None = Field(default=None, ge=0)
     hours: tuple[ForecastHour, ...] = Field(min_length=1)
     # When a newer forecast would differ: the next hour's rollups.
     expires_at: datetime

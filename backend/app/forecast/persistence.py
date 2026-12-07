@@ -16,7 +16,6 @@ from app.forecast.base import ForecastModel
 from app.forecast.inputs import ForecastInputs
 from app.forecast.models import (
     GRANULARITY,
-    ActivityInterval,
     Forecast,
     ForecastConfidence,
     ForecastHour,
@@ -29,12 +28,14 @@ DAY = timedelta(days=1)
 
 class PersistenceModel(ForecastModel):
     name = "persistence"
-    version = "persistence-v1"
+    version = "persistence-v2"
     # Forecasts up to 48 hours ahead look back to the same hour 1 or 2 days
-    # before, whichever is the latest one already seen.
+    # before, whichever is the latest one already seen. (The service adds the
+    # days the opening threshold needs.)
     history = timedelta(days=3)
 
     async def forecast(self, request: ForecastRequest, inputs: ForecastInputs) -> Forecast:
+        threshold = inputs.opening_threshold()
         hours = []
         for hour in request.hours():
             past = hour - DAY
@@ -42,14 +43,14 @@ class PersistenceModel(ForecastModel):
                 past -= DAY
             if inputs.known(past):
                 activity = inputs.at(past)
-                reports = float(activity.reports if activity else 0)
                 hours.append(
                     ForecastHour(
                         start=hour,
-                        opening_probability=1.0 if is_open(request.target, activity) else 0.0,
-                        activity=ActivityInterval(
-                            expected=reports, lower=reports, upper=reports, coverage=0.5
-                        ),
+                        opening_probability=1.0
+                        if is_open(request.target, activity, threshold)
+                        else 0.0,
+                        # One past value is not a range: claiming coverage would be false.
+                        activity=None,
                         confidence=ForecastConfidence(
                             level="low",
                             score=0.2,
@@ -80,6 +81,7 @@ class PersistenceModel(ForecastModel):
             data_through=inputs.data_through,
             model=self.info,
             opening_definition=OPENING_DEFINITION,
+            opening_threshold=threshold,
             hours=tuple(hours),
             expires_at=request.start + GRANULARITY,
             method_notes=("Each hour repeats the same hour on the latest day already seen.",),

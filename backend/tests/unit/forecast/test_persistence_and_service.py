@@ -14,7 +14,7 @@ from app.forecast.models import (
     ForecastRequest,
     StationTarget,
 )
-from app.forecast.outcomes import HourlyActivity
+from app.forecast.outcomes import OPENING_HISTORY, HourlyActivity
 from app.forecast.persistence import PersistenceModel
 from app.forecast.service import ForecastService, data_through
 
@@ -30,32 +30,28 @@ class History:
     def __init__(
         self,
         *rows: HourlyActivity,
-        ingestion_start: datetime | None = None,
+        missing: set[datetime] | None = None,
         heard: bool = True,
     ) -> None:
         self.rows = rows
-        # Some report shortly before as_of, unless the target was never heard.
+        # Unless the target was never heard, each day peaks at 400 reports at
+        # 06:00 UTC, so a band is open from 100 reports an hour.
         self.heard = heard
-        self.ingestion_start = ingestion_start
+        self.missing = missing or set()
         self.calls: list[tuple[datetime, datetime]] = []
 
     def __call__(
         self, target: BandTarget | StationTarget, start: datetime, through: datetime
     ) -> ForecastInputs:
         self.calls.append((start, through))
+        hours = [start + n * HOUR for n in range(int((through - start) / HOUR))]
+        peaks = [HourlyActivity(h, 400, 30) for h in hours if h.hour == 6] if self.heard else []
         return ForecastInputs(
             target=target,
             history_start=start,
             data_through=through,
-            activity=[
-                row
-                for row in (
-                    *self.rows,
-                    *([HourlyActivity(through - 2 * HOUR, 1, 1)] if self.heard else []),
-                )
-                if start <= row.start < through
-            ],
-            ingestion_start=self.ingestion_start,
+            activity=[row for row in (*self.rows, *peaks) if start <= row.start < through],
+            collected=frozenset(h for h in hours if h not in self.missing),
         )
 
 
@@ -86,18 +82,20 @@ async def test_persistence_repeats_the_latest_same_hour() -> None:
 
     assert [h.start for h in forecast.hours] == [yesterday + DAY + n * HOUR for n in range(3)]
     assert [h.opening_probability for h in forecast.hours] == [1.0, 0.0, 0.0]
-    activity = [h.activity.expected if h.activity else None for h in forecast.hours]
-    assert activity == [120, 4, 0]
+    # One past value is not a range.
+    assert all(h.activity is None for h in forecast.hours)
     assert all(h.confidence.level == "low" for h in forecast.hours)
-    assert forecast.model.version == "persistence-v1"
+    assert forecast.model.version == "persistence-v2"
+    assert forecast.opening_threshold == 100
     assert forecast.data_through == datetime(2026, 12, 6, 10, tzinfo=UTC)
-    assert history.calls == [(forecast.data_through - 3 * DAY, forecast.data_through)]
+    # The service loads the 29 days the opening threshold needs.
+    assert history.calls == [(forecast.data_through - OPENING_HISTORY, forecast.data_through)]
 
 
 async def test_persistence_looks_back_further_for_hours_not_yet_seen_yesterday() -> None:
     # 36 hours ahead: the same hour yesterday hasn't happened yet at as_of.
     two_days_ago = datetime(2026, 12, 5, 22, tzinfo=UTC)
-    history = History(HourlyActivity(two_days_ago, 30, 5))
+    history = History(HourlyActivity(two_days_ago, 300, 5))
 
     forecast = await service(history).forecast(BAND, horizon_hours=36)
 
@@ -106,15 +104,16 @@ async def test_persistence_looks_back_further_for_hours_not_yet_seen_yesterday()
     assert last.opening_probability == 1.0
 
 
-async def test_hours_before_collection_are_unknown_not_closed() -> None:
-    history = History(ingestion_start=datetime(2026, 12, 5, 12, tzinfo=UTC))
+async def test_hours_not_collected_are_unknown_not_closed() -> None:
+    history = History(missing={datetime(2026, 12, 5, 11, tzinfo=UTC)})
 
     forecast = await service(history).forecast(BAND, horizon_hours=2)
 
     unknown, known = forecast.hours
     assert (unknown.opening_probability, unknown.activity) == (0.5, None)
     assert unknown.confidence.reasons == ("No data for the same hour on a previous day.",)
-    assert known.opening_probability == 0.0 and known.activity is not None
+    assert known.opening_probability == 0.0
+    assert known.confidence.reasons == ("Repeats one past hour; no measure of uncertainty.",)
 
 
 async def test_a_past_as_of_sees_only_what_was_known_then() -> None:
@@ -203,4 +202,16 @@ async def test_a_target_never_heard_is_refused_not_forecast_closed() -> None:
         )
 
     assert refused.value.reason == "no_history"
-    assert str(refused.value) == "No reports for 160m CW in the 3 days before the forecast"
+    assert str(refused.value) == "No reports for 160m CW in the 29 days before the forecast"
+
+
+async def test_a_band_without_enough_complete_days_is_refused() -> None:
+    # Ingestion has been running for two days only.
+    started = datetime(2026, 12, 4, 10, tzinfo=UTC)
+    gap = {started - n * HOUR for n in range(1, 30 * 24)}
+
+    with pytest.raises(ForecastUnavailableError) as refused:
+        await service(History(missing=gap)).forecast(BAND, horizon_hours=3)
+
+    assert refused.value.reason == "no_history"
+    assert "Not enough complete days yet to know 10m FT8's usual peak" in str(refused.value)

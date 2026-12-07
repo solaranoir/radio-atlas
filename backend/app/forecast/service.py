@@ -28,6 +28,7 @@ from app.forecast.models import (
     check_forecast,
     floor_hour,
 )
+from app.forecast.outcomes import OPENING_HISTORY
 from app.forecast.persistence import PersistenceModel
 from app.infrastructure.database.session import create_session
 from app.logging.logger import get_logger
@@ -102,14 +103,20 @@ class ForecastService:
             horizon_hours=horizon_hours,
         )
         through = data_through(request.as_of)
-        inputs = await asyncio.to_thread(self._load, target, through - chosen.history, through)
+        # At least the days the opening definition needs, whatever the model uses.
+        history = max(chosen.history, OPENING_HISTORY)
+        inputs = await asyncio.to_thread(self._load, target, through - history, through)
         if not inputs.activity:
             # A band that isn't ingested, or a station never heard, has no
             # rows at all: forecasting it "closed" with confidence would be wrong.
             raise ForecastUnavailableError(
                 "no_history",
-                f"No reports for {target.label()} in the {chosen.history.days} days "
-                "before the forecast",
+                f"No reports for {target.label()} in the {history.days} days before the forecast",
+            )
+        if isinstance(target, BandTarget) and inputs.opening_threshold() is None:
+            raise ForecastUnavailableError(
+                "no_history",
+                f"Not enough complete days yet to know {target.label()}'s usual peak",
             )
         forecast = await chosen.forecast(request, inputs)
         problems = check_forecast(request, forecast)

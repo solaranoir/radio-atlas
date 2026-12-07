@@ -58,7 +58,7 @@ KP_MAX_AGE = timedelta(hours=3)
 
 @dataclass(frozen=True)
 class BaselineConfig:
-    label: str = "seasonal-baseline-v2"
+    label: str = "seasonal-baseline-v3"
     lookback_days: int = 28
     half_life_days: float = 7.0
     prior_strength: float = 1.0
@@ -113,6 +113,7 @@ class SeasonalBaselineModel(ForecastModel):
 
     async def forecast(self, request: ForecastRequest, inputs: ForecastInputs) -> Forecast:
         config = self.config
+        threshold = inputs.opening_threshold()
         kp_now = inputs.latest_solar("kp_index", inputs.data_through, KP_MAX_AGE)
         disturbed_now = kp_now is not None and kp_now.value >= config.disturbed_kp
         notes = [
@@ -135,7 +136,7 @@ class SeasonalBaselineModel(ForecastModel):
             adjust = disturbed_now and hour - inputs.data_through < timedelta(
                 hours=config.kp_match_lead_hours
             )
-            samples, matched = self._samples(request, inputs, hour, adjust)
+            samples, matched = self._samples(request, inputs, hour, adjust, threshold)
             matched_any |= matched
             hours.append(self._hour(hour, samples, fresh=fresh, disturbed=adjust, matched=matched))
         if disturbed_now and not matched_any:
@@ -149,13 +150,19 @@ class SeasonalBaselineModel(ForecastModel):
             data_through=inputs.data_through,
             model=self.info,
             opening_definition=OPENING_DEFINITION,
+            opening_threshold=threshold,
             hours=tuple(hours),
             expires_at=request.start + GRANULARITY,
             method_notes=tuple(notes),
         )
 
     def _samples(
-        self, request: ForecastRequest, inputs: ForecastInputs, hour: datetime, adjust: bool
+        self,
+        request: ForecastRequest,
+        inputs: ForecastInputs,
+        hour: datetime,
+        adjust: bool,
+        threshold: float | None,
     ) -> tuple[list[Sample], bool]:
         config = self.config
         samples: list[Sample] = []
@@ -175,7 +182,7 @@ class SeasonalBaselineModel(ForecastModel):
                 Sample(
                     start=past,
                     reports=activity.reports if activity else 0,
-                    open=is_open(request.target, activity),
+                    open=is_open(request.target, activity, threshold),
                     weight=weight,
                 )
             )
