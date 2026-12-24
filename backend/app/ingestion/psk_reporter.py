@@ -12,6 +12,7 @@ from app.health import psk_reporter_health
 from app.ingestion.persistence import persist_spot_batch
 from app.ingestion.storage_guard import SpotStorageGuard
 from app.logging.logger import get_logger
+from app.observability.metrics import record_ingestion_batch, set_storage_guard_paused
 from app.observations.deduplication import observation_key
 from app.observations.normalizer import normalize_observation
 from app.providers.psk_reporter import PSKReporterProvider
@@ -73,9 +74,16 @@ async def run_psk_reporter_ingestion(
             batch.clear()
             raise
         except Exception as exc:
+            elapsed = perf_counter() - started
             batch.clear()
+            record_ingestion_batch(
+                provider="psk_reporter",
+                outcome="failed",
+                record_count=batch_len,
+                duration_seconds=elapsed,
+            )
             if sentinel_recorder is not None:
-                duration_ms = round((perf_counter() - started) * 1000, 2)
+                duration_ms = round(elapsed * 1000, 2)
                 sentinel_recorder.emit(
                     map_psk_commit(
                         committed=False,
@@ -86,9 +94,17 @@ async def run_psk_reporter_ingestion(
                     )
                 )
             raise
-        duration_ms = round((perf_counter() - started) * 1000, 2)
+        elapsed = perf_counter() - started
+        duration_ms = round(elapsed * 1000, 2)
         if not stored:
             batch.clear()
+            set_storage_guard_paused(True)
+            record_ingestion_batch(
+                provider="psk_reporter",
+                outcome="dropped_storage_guard",
+                record_count=batch_len,
+                duration_seconds=elapsed,
+            )
             if sentinel_recorder is not None:
                 # Transport stayed healthy while storage guard actively dropped writes.
                 sentinel_recorder.emit(
@@ -105,6 +121,13 @@ async def run_psk_reporter_ingestion(
                     )
                 )
             return
+        set_storage_guard_paused(False)
+        record_ingestion_batch(
+            provider="psk_reporter",
+            outcome="persisted",
+            record_count=batch_len,
+            duration_seconds=elapsed,
+        )
         logger.info(
             "PSK Reporter batch persisted",
             extra={

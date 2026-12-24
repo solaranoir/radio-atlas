@@ -4,15 +4,37 @@ import asyncio
 import signal
 from datetime import UTC, datetime
 
+from prometheus_client import start_http_server
+
 from app.analytics.aggregation.live import LiveRollups
 from app.analytics.aggregation.runtime import run_aggregation_runtime
 from app.config import get_settings
 from app.infrastructure.database.session import create_session
 from app.ingestion.retention import run_retention_runtime
 from app.ingestion.runtime import run_ingestion_runtime
-from app.logging.logger import configure_logging
+from app.logging.logger import configure_logging, get_logger
+from app.observability.metrics import METRICS_REGISTRY
 from app.replay.session.expiry import run_replay_cleanup_runtime
 from app.sentinel.recorder import BoundedSentinelRecorder
+
+logger = get_logger(__name__)
+
+
+def _maybe_start_worker_metrics_server(port: object) -> None:
+    if not isinstance(port, int) or isinstance(port, bool) or port <= 0:
+        return
+    try:
+        start_http_server(port, registry=METRICS_REGISTRY)
+        logger.info(
+            "Worker Prometheus metrics server started",
+            extra={"operation": "observability", "port": port},
+        )
+    except OSError:
+        logger.warning(
+            "Worker Prometheus metrics server could not bind; continuing without it",
+            extra={"operation": "observability", "port": port},
+            exc_info=True,
+        )
 
 
 async def run_worker() -> None:
@@ -23,6 +45,7 @@ async def run_worker() -> None:
     try:
         async with asyncio.TaskGroup() as tasks:
             settings = get_settings()
+            _maybe_start_worker_metrics_server(settings.radio_atlas_worker_metrics_port)
             # Created before ingestion starts: hours beginning after this are
             # counted in full and need no raw-spot rollup (#110).
             live_rollups = (

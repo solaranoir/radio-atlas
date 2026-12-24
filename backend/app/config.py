@@ -75,6 +75,12 @@ class Settings(BaseSettings):
     radio_atlas_log_level: str = "INFO"
     radio_atlas_service_name: str = ""
     radio_atlas_http_access_log_enabled: bool = True
+    # Phase 5 Story 2.2 Prometheus metrics and frontend RUM ingestion (ADR-012).
+    radio_atlas_metrics_enabled: bool = True
+    radio_atlas_metrics_token: SecretStr | None = None
+    radio_atlas_rum_enabled: bool = True
+    # Optional worker Prometheus scrape port (0 disables; Render workers expose no HTTP port).
+    radio_atlas_worker_metrics_port: int = Field(default=0, ge=0, le=65535)
     radio_atlas_database_url: str
     # Replay sessions idle this long are deleted by the worker (hourly).
     radio_atlas_replay_session_ttl_seconds: int = Field(default=86400, gt=0)

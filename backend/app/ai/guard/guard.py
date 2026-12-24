@@ -44,6 +44,7 @@ from app.ai.providers.contracts import (
     ProviderTimeoutError,
 )
 from app.logging.logger import get_logger
+from app.observability.metrics import record_ai_request, set_ai_budget_ratio
 
 logger = get_logger(__name__)
 
@@ -164,9 +165,16 @@ class GuardedModel:
     async def _warn_on_budget(self, day: date) -> None:
         """One warning a day once spend passes 80% of the budget."""
 
-        if self._budget_warned == day or not self.policy.daily_budget_usd:
+        if not self.policy.daily_budget_usd:
             return
         spent = await self.ledger.spent(day)
+        set_ai_budget_ratio(
+            provider=self.provider.name,
+            spent_usd=spent,
+            budget_usd=self.policy.daily_budget_usd,
+        )
+        if self._budget_warned == day:
+            return
         if spent >= BUDGET_WARNING_SHARE * self.policy.daily_budget_usd:
             self._budget_warned = day
             logger.warning(
@@ -344,6 +352,18 @@ class GuardedModel:
         call was for, how long it took, what it used and what the checks said.
         """
 
+        elapsed_seconds = max(self._clock() - started, 0.0)
+        model_name = call.model or self.provider.model_for(request)
+        record_ai_request(
+            purpose=request.purpose,
+            provider=self.provider.name,
+            model=model_name,
+            outcome=outcome,
+            input_tokens=call.input_tokens,
+            output_tokens=call.output_tokens,
+            cost_usd=call.cost,
+            duration_seconds=elapsed_seconds,
+        )
         extra: dict[str, object] = {
             "operation": "ai_request",
             "outcome": outcome,
@@ -351,12 +371,12 @@ class GuardedModel:
             "template": request.template,
             "template_hash": request.template_hash,
             "provider": self.provider.name,
-            "model": call.model or self.provider.model_for(request),
+            "model": model_name,
             "attempts": call.attempts,
             "input_tokens": call.input_tokens,
             "output_tokens": call.output_tokens,
             "cost_usd": str(call.cost),
-            "latency_ms": round((self._clock() - started) * 1000),
+            "latency_ms": round(elapsed_seconds * 1000),
             "provider_latency_ms": call.provider_latency_ms,
             "checks": dict(call.checks),
             "follow_up": follow_up,

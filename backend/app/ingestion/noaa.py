@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.domain import SolarObservation
 from app.ingestion.persistence import persist_observation
+from app.observability.metrics import record_ingestion_batch
 from app.observations.deduplication import ObservationDeduplicator
 from app.observations.normalizer import normalize_observation
 from app.providers.noaa import NOAAProvider
@@ -42,14 +43,28 @@ async def run_noaa_ingestion(
 
         session.commit()
     except Exception as exc:
+        elapsed = perf_counter() - started
+        record_ingestion_batch(
+            provider="noaa",
+            outcome="failed",
+            record_count=0,
+            duration_seconds=elapsed,
+        )
         if sentinel_recorder is not None:
-            latency_ms = round((perf_counter() - started) * 1000.0, 2)
+            latency_ms = round(elapsed * 1000.0, 2)
             for health in map_noaa_failure(error=exc, latency_ms=latency_ms):
                 sentinel_recorder.emit(health)
         raise
 
+    elapsed = perf_counter() - started
+    record_ingestion_batch(
+        provider="noaa",
+        outcome="persisted",
+        record_count=persisted,
+        duration_seconds=elapsed,
+    )
     if sentinel_recorder is not None:
-        latency_ms = round((perf_counter() - started) * 1000.0, 2)
+        latency_ms = round(elapsed * 1000.0, 2)
         for health in map_noaa_observations(solar_observations, latency_ms=latency_ms):
             sentinel_recorder.emit(health)
 
