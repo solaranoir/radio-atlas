@@ -1,0 +1,35 @@
+# Grafana Tempo configuration for SolaraSphere: Radio Atlas (Phase 5 Story 2.3).
+#
+# Receives OpenTelemetry spans over OTLP/HTTP (4318) and OTLP/gRPC (4317),
+# stores blocks locally in the tempo_data volume, and enforces 7-day trace
+# retention.
+
+stream_over_http_enabled: true
+
+server:
+  http_listen_port: 3200
+  log_level: warn
+
+distributor:
+  receivers:
+    otlp:
+      protocols:
+        http:
+          endpoint: "0.0.0.0:4318"
+        grpc:
+          endpoint: "0.0.0.0:4317"
+
+ingester:
+  max_block_duration: 5m
+
+compactor:
+  compaction:
+    block_retention: 168h
+
+storage:
+  trace:
+    backend: local
+    wal:
+      path: /var/tempo/wal
+    local:
+      path: /var/tempo/blocks

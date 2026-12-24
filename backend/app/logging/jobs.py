@@ -27,6 +27,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.logging.context import log_context
+from app.observability.metrics import record_job_run
+from app.observability.tracing import start_span
 
 _failures: dict[str, int] = {}
 _failures_lock = threading.Lock()
@@ -79,15 +81,32 @@ def job_run(
 
     run = JobRun(job=job, run_id=uuid.uuid4().hex[:12])
     base = {"operation": operation, "job": job, "run_id": run.run_id, **fields}
-    with log_context(operation=operation, job=job, run_id=run.run_id):
+    with (
+        start_span(
+            f"job.{job}",
+            tracer_name="radio_atlas.worker",
+            attributes={"job.name": job, "job.operation": operation, "job.run_id": run.run_id},
+        ) as span,
+        log_context(operation=operation, job=job, run_id=run.run_id),
+    ):
         logger.info(f"Job {job} started", extra={"event": "job_started", **base})
         started = time.monotonic()
         try:
             yield run
         except Exception as error:
-            duration_ms = round((time.monotonic() - started) * 1000)
+            duration_seconds = time.monotonic() - started
+            duration_ms = round(duration_seconds * 1000)
             with _failures_lock:
                 failures = _failures[job] = _failures.get(job, 0) + 1
+            span.set_attribute("job.outcome", "failed")
+            span.set_attribute("job.consecutive_failures", failures)
+            record_job_run(
+                job=job,
+                operation=operation,
+                outcome="failed",
+                duration_seconds=duration_seconds,
+                consecutive_failures=failures,
+            )
             logger.error(
                 f"Job {job} failed; will retry on next schedule",
                 extra={
@@ -105,9 +124,17 @@ def job_run(
             )
             raise
 
-        duration_ms = round((time.monotonic() - started) * 1000)
+        duration_seconds = time.monotonic() - started
+        duration_ms = round(duration_seconds * 1000)
         with _failures_lock:
             recovered = _failures.pop(job, 0)
+        record_job_run(
+            job=job,
+            operation=operation,
+            outcome="completed_with_warnings" if run.warnings else "completed",
+            duration_seconds=duration_seconds,
+            consecutive_failures=0,
+        )
         extra: dict[str, Any] = {
             "event": "job_completed",
             **base,
