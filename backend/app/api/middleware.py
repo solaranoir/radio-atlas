@@ -1,3 +1,4 @@
+import time
 import uuid
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
@@ -5,9 +6,21 @@ from datetime import UTC, datetime
 from fastapi import Request, Response
 
 from app.ai.guard.usage import Usage, UsageRecorder
+from app.config import get_settings
+from app.logging.context import log_context
+from app.logging.logger import get_logger
 from app.replay.monitoring import replay_monitor
 
+logger = get_logger(__name__)
+
 REPLAY_PATH_PREFIX = "/api/v1/replay/"
+_QUIET_HEALTH_PATHS = frozenset({"/health"})
+
+
+def _route_template(request: Request) -> str:
+    route = request.scope.get("route")
+    path = getattr(route, "path", None)
+    return path if isinstance(path, str) else request.url.path
 
 
 async def request_id_middleware(
@@ -15,13 +28,53 @@ async def request_id_middleware(
     call_next: Callable[[Request], Awaitable[Response]],
 ) -> Response:
     request_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
-
     request.state.request_id = request_id
+    started = time.monotonic()
 
-    response = await call_next(request)
-    response.headers["X-Request-ID"] = request_id
+    with log_context(request_id=request_id):
+        try:
+            response = await call_next(request)
+        except Exception as error:
+            if get_settings().radio_atlas_http_access_log_enabled:
+                duration_ms = round((time.monotonic() - started) * 1000, 1)
+                logger.error(
+                    "HTTP request failed",
+                    extra={
+                        "event": "http_request",
+                        "operation": "http",
+                        "method": request.method,
+                        "path": request.url.path,
+                        "route": _route_template(request),
+                        "status_code": 500,
+                        "duration_ms": duration_ms,
+                        "error_type": type(error).__name__,
+                    },
+                )
+            raise
 
-    return response
+        response.headers["X-Request-ID"] = request_id
+        if get_settings().radio_atlas_http_access_log_enabled:
+            duration_ms = round((time.monotonic() - started) * 1000, 1)
+            status_code = response.status_code
+            extra = {
+                "event": "http_request",
+                "operation": "http",
+                "method": request.method,
+                "path": request.url.path,
+                "route": _route_template(request),
+                "status_code": status_code,
+                "duration_ms": duration_ms,
+            }
+            if status_code >= 500:
+                logger.error("HTTP request completed", extra=extra)
+            elif status_code >= 400:
+                logger.warning("HTTP request completed", extra=extra)
+            elif request.url.path in _QUIET_HEALTH_PATHS:
+                logger.debug("HTTP request completed", extra=extra)
+            else:
+                logger.info("HTTP request completed", extra=extra)
+
+        return response
 
 
 async def replay_metrics_middleware(

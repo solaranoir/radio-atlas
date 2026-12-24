@@ -1,0 +1,72 @@
+# Loki 3.x single-binary configuration for SolaraSphere: Radio Atlas.
+#
+# Phase 5 Story 2.1 (Centralized Logging). Provides local and self-hosted log
+# aggregation with explicit retention policies and structured metadata support
+# so high-cardinality ids (request_id, run_id, trace_id, span_id) are searchable
+# without label cardinality explosion.
+
+auth_enabled: false
+
+server:
+  http_listen_port: 3100
+  grpc_listen_port: 9096
+  log_level: warn
+
+common:
+  instance_addr: 127.0.0.1
+  path_prefix: /loki
+  storage:
+    filesystem:
+      chunks_directory: /loki/chunks
+      rules_directory: /loki/rules
+  replication_factor: 1
+  ring:
+    kvstore:
+      store: inmemory
+
+schema_config:
+  configs:
+    - from: "2026-01-01"
+      store: tsdb
+      object_store: filesystem
+      schema: v13
+      index:
+        prefix: index_
+        period: 24h
+
+compactor:
+  working_directory: /loki/compactor
+  compaction_interval: 10m
+  retention_enabled: true
+  retention_delete_delay: 2h
+  retention_delete_worker_count: 4
+  delete_request_store: filesystem
+
+limits_config:
+  allow_structured_metadata: true
+  reject_old_samples: true
+  reject_old_samples_max_age: 168h
+  max_line_size: 256kb
+  # Default retention across services: 30 days.
+  retention_period: 720h
+  # Tiered per-stream retention overrides (evaluated in priority order).
+  retention_stream:
+    - selector: '{env="development"}'
+      priority: 1
+      period: 168h
+    - selector: '{level="DEBUG"}'
+      priority: 2
+      period: 168h
+    - selector: '{level=~"ERROR|CRITICAL"}'
+      priority: 3
+      period: 2160h
+    - selector: '{alert=~".+"}'
+      priority: 4
+      period: 2160h
+
+query_range:
+  results_cache:
+    cache:
+      embedded_cache:
+        enabled: true
+        max_size_mb: 64

@@ -78,6 +78,17 @@ async def run_worker() -> None:
             loop.remove_signal_handler(name)
 
 
+def configure_worker_logging() -> None:
+    """Configure standardized JSON logging for the ingestion worker."""
+
+    settings = get_settings()
+    configure_logging(
+        level=settings.radio_atlas_log_level,
+        service=settings.radio_atlas_service_name or "radio-atlas-ingestion",
+        env=settings.radio_atlas_env,
+    )
+
+
 if __name__ == "__main__":
-    configure_logging()
+    configure_worker_logging()
     asyncio.run(run_worker())

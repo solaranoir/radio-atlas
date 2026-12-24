@@ -1,0 +1,76 @@
+{
+  "schema_version": 1,
+  "description": "Standardized LogQL and Render log-search filters for SolaraSphere: Radio Atlas (Phase 5 Story 2.1).",
+  "queries": [
+    {
+      "id": "api-5xx-errors",
+      "title": "API 5xx responses and unhandled failures",
+      "service": "radio-atlas-api",
+      "logql": "{service=\"radio-atlas-api\", event=\"http_request\", level=\"ERROR\"} | json | status_code >= 500",
+      "render_search": "\"event\": \"http_request\" \"level\": \"ERROR\""
+    },
+    {
+      "id": "api-slow-requests",
+      "title": "Slow API requests (> 1,000 ms)",
+      "service": "radio-atlas-api",
+      "logql": "{service=\"radio-atlas-api\", event=\"http_request\"} | json | duration_ms > 1000",
+      "render_search": "\"event\": \"http_request\" \"duration_ms\""
+    },
+    {
+      "id": "request-correlation",
+      "title": "All log lines for a single HTTP request_id",
+      "service": "radio-atlas-api",
+      "logql": "{service=\"radio-atlas-api\"} | request_id=`<REQUEST_ID>`",
+      "render_search": "\"request_id\": \"<REQUEST_ID>\""
+    },
+    {
+      "id": "trace-correlation",
+      "title": "Cross-service logs for an OpenTelemetry trace_id",
+      "service": "all",
+      "logql": "{service=~\"radio-atlas-.*\"} | trace_id=`<TRACE_ID>`",
+      "render_search": "\"trace_id\": \"<TRACE_ID>\""
+    },
+    {
+      "id": "worker-job-failures",
+      "title": "Failed scheduled worker jobs",
+      "service": "radio-atlas-ingestion",
+      "logql": "{service=\"radio-atlas-ingestion\", event=\"job_failed\"} | json | line_format \"{{.job}} run={{.run_id}} consecutive={{.consecutive_failures}} err={{.error_type}}: {{.error}}\"",
+      "render_search": "\"event\": \"job_failed\""
+    },
+    {
+      "id": "worker-repeated-job-failures",
+      "title": "Scheduled jobs failing 3+ times in a row",
+      "service": "radio-atlas-ingestion",
+      "logql": "{service=\"radio-atlas-ingestion\", event=\"job_failed\"} | json | consecutive_failures >= 3",
+      "render_search": "\"consecutive_failures\": 3"
+    },
+    {
+      "id": "worker-job-run-correlation",
+      "title": "All logs emitted within one worker job run_id",
+      "service": "radio-atlas-ingestion",
+      "logql": "{service=\"radio-atlas-ingestion\"} | run_id=`<RUN_ID>`",
+      "render_search": "\"run_id\": \"<RUN_ID>\""
+    },
+    {
+      "id": "storage-guard-paused",
+      "title": "Spot storage guard pause warning",
+      "service": "radio-atlas-ingestion",
+      "logql": "{service=\"radio-atlas-ingestion\"} |= \"Database at storage limit; spot storage paused\"",
+      "render_search": "Database at storage limit; spot storage paused"
+    },
+    {
+      "id": "ai-alerts-and-budget",
+      "title": "AI usage spikes and daily budget exhaustion",
+      "service": "radio-atlas-api",
+      "logql": "{service=\"radio-atlas-api\", operation=~\"ai_usage_alert|ai_request\", level=~\"WARNING|ERROR\"}",
+      "render_search": "\"operation\": \"ai_usage_alert\""
+    },
+    {
+      "id": "replay-health-transitions",
+      "title": "Replay health degradation and recovery events",
+      "service": "radio-atlas-api",
+      "logql": "{service=\"radio-atlas-api\", operation=\"replay_monitoring\", event=~\"replay_health_degraded|replay_health_recovered\"}",
+      "render_search": "\"operation\": \"replay_monitoring\""
+    }
+  ]
+}

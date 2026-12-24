@@ -66,7 +66,12 @@ async def lifespan(
 
 
 def create_app() -> FastAPI:
-    configure_logging()
+    settings = get_settings()
+    configure_logging(
+        level=settings.radio_atlas_log_level,
+        service=settings.radio_atlas_service_name or "radio-atlas-api",
+        env=settings.radio_atlas_env,
+    )
 
     app = FastAPI(
         title="SolaraSphere: Radio Atlas API",
@@ -81,9 +86,9 @@ def create_app() -> FastAPI:
     app.include_router(api_router)
     app.include_router(health_router)
 
-    app.middleware("http")(request_id_middleware)
     app.middleware("http")(replay_metrics_middleware)
     app.middleware("http")(ai_usage_middleware)
+    app.middleware("http")(request_id_middleware)
 
     app.add_exception_handler(
         APIError,
