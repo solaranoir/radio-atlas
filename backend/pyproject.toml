@@ -35,6 +35,15 @@ dev = [
     "pytest-cov",
     "ruff",
 ]
+# Immutable P1 Sentinel development pin (SEN-005-C / #250).
+# Kept separate from [project].dependencies and [dev] (installed by backend/Dockerfile)
+# so production images and runtime behavior remain unchanged until P2.
+sentinel-dev = [
+    "ionosphere-sentinel @ https://github.com/solaranoir/ionosphere-sentinel/archive/9cfd4835dd81a3c74fa14190455ed8ecae51c4ca.tar.gz#sha256=8269ac4987969db612d60e0525127e3754e689245f9776700310a6138be44147",
+]
+
+[tool.hatch.metadata]
+allow-direct-references = true
 
 [tool.hatch.build.targets.wheel]
 packages = ["app"]
