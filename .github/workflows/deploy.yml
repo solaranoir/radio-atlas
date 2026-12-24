@@ -79,15 +79,40 @@ jobs:
           echo "build_time=${BUILD_TIME}" >> "$GITHUB_OUTPUT"
           echo "short_sha=$(echo '${{ env.DEPLOY_SHA }}' | cut -c1-12)" >> "$GITHUB_OUTPUT"
 
-      - name: Build versioned backend container image
-        run: |
-          docker build \
-            --file backend/Dockerfile \
-            --build-arg BUILD_VERSION="${{ steps.version.outputs.artifact_version }}" \
-            --build-arg GIT_SHA="${{ env.DEPLOY_SHA }}" \
-            --build-arg BUILD_TIME="${{ steps.version.outputs.build_time }}" \
-            --tag "radio-atlas-backend:${{ steps.version.outputs.short_sha }}" \
-            backend
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build versioned backend container image (BuildKit + GHA cache)
+        uses: docker/build-push-action@v6
+        with:
+          context: backend
+          file: backend/Dockerfile
+          target: runtime
+          load: true
+          push: false
+          tags: radio-atlas-backend:${{ steps.version.outputs.short_sha }}
+          build-args: |
+            BUILD_VERSION=${{ steps.version.outputs.artifact_version }}
+            GIT_SHA=${{ env.DEPLOY_SHA }}
+            BUILD_TIME=${{ steps.version.outputs.build_time }}
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,scope=backend,mode=max
+
+      - name: Build versioned frontend container image (BuildKit + GHA cache)
+        uses: docker/build-push-action@v6
+        with:
+          context: frontend
+          file: frontend/Dockerfile
+          target: runtime
+          load: true
+          push: false
+          tags: radio-atlas-frontend:${{ steps.version.outputs.short_sha }}
+          build-args: |
+            BUILD_VERSION=${{ steps.version.outputs.artifact_version }}
+            GIT_SHA=${{ env.DEPLOY_SHA }}
+            BUILD_TIME=${{ steps.version.outputs.build_time }}
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,scope=frontend,mode=max
 
       - name: Notify deployment started
         working-directory: backend

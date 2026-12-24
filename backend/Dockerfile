@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1.7
 # Production multi-stage Dockerfile for SolaraSphere: Radio Atlas backend
 # Default final target: `runtime` (minimal, non-root, production dependencies only).
 # Test/loadtest compose files use `--target dev`.
@@ -19,22 +20,31 @@ ENV PATH="/opt/venv/bin:$PATH"
 COPY pyproject.toml /code/pyproject.toml
 COPY app /code/app
 
-RUN python -m pip install --no-cache-dir --upgrade pip \
-    && python -m pip install --no-cache-dir .
+RUN --mount=type=cache,target=/root/.cache/pip \
+    python -m pip install --upgrade pip \
+    && python -m pip install .
 
 
 FROM builder AS dev
 
-RUN python -m pip install --no-cache-dir -e ".[dev]"
+RUN --mount=type=cache,target=/root/.cache/pip \
+    python -m pip install -e ".[dev]"
 
 COPY alembic.ini /code/alembic.ini
 COPY migrations /code/migrations
 COPY scripts /code/scripts
-COPY tests /code/tests
 RUN chmod +x /code/scripts/*.sh
 
 EXPOSE 8000
 CMD ["/code/scripts/start-api.sh"]
+
+
+FROM builder AS prod-venv
+
+# Strip build/package-manager tooling and Python bytecode caches before copying into runtime.
+RUN python -m pip uninstall -y pip setuptools wheel 2>/dev/null || true \
+    && find /opt/venv -type d -name "__pycache__" -exec rm -rf {} + \
+    && find /opt/venv -type f \( -name "*.pyc" -o -name "*.pyo" \) -delete
 
 
 FROM base AS runtime
@@ -57,14 +67,12 @@ LABEL org.opencontainers.image.title="SolaraSphere Radio Atlas Backend" \
 RUN groupadd --gid 10001 --system appuser \
     && useradd --uid 10001 --gid 10001 --system --home-dir /code --no-create-home appuser
 
-COPY --from=builder /opt/venv /opt/venv
-COPY alembic.ini /code/alembic.ini
-COPY migrations /code/migrations
-COPY app /code/app
-COPY scripts/start-api.sh /code/scripts/start-api.sh
-
-RUN chmod +x /code/scripts/start-api.sh \
-    && chown -R appuser:appuser /code
+# Use --chown directly on COPY to avoid duplicating layers with a separate chown -R RUN.
+COPY --from=prod-venv --chown=appuser:appuser /opt/venv /opt/venv
+COPY --chown=appuser:appuser alembic.ini /code/alembic.ini
+COPY --chown=appuser:appuser migrations /code/migrations
+COPY --chown=appuser:appuser app /code/app
+COPY --chown=appuser:appuser --chmod=0755 scripts/start-api.sh /code/scripts/start-api.sh
 
 USER appuser
 

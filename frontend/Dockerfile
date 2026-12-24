@@ -1,14 +1,18 @@
+# syntax=docker/dockerfile:1.7
 # Production multi-stage Dockerfile for SolaraSphere: Radio Atlas frontend
-# Compiles Vite/React assets with pinned Node 24 and serves them via unprivileged Nginx.
+# Compiles Vite/React assets with pinned Node 24 + BuildKit npm cache and serves via unprivileged Nginx.
 
 FROM node:24.14.0-alpine3.22 AS builder
 
 WORKDIR /app
 
 COPY package.json package-lock.json ./
-RUN npm ci
+RUN --mount=type=cache,target=/root/.npm \
+    npm ci --prefer-offline --no-audit --no-fund
 
-COPY . .
+COPY index.html tsconfig.json tsconfig.app.json tsconfig.node.json vite.config.ts ./
+COPY public ./public
+COPY src ./src
 
 ARG VITE_API_BASE_URL=""
 ARG VITE_OBSERVABILITY_RUM_ENABLED="false"
