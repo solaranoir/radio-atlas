@@ -9,18 +9,47 @@ from app.ai.guard.usage import Usage, UsageRecorder
 from app.config import get_settings
 from app.logging.context import log_context
 from app.logging.logger import get_logger
+from app.observability.metrics import HTTP_REQUESTS_IN_FLIGHT, record_http_request
 from app.replay.monitoring import replay_monitor
 
 logger = get_logger(__name__)
 
 REPLAY_PATH_PREFIX = "/api/v1/replay/"
 _QUIET_HEALTH_PATHS = frozenset({"/health"})
+_METRICS_PATH = "/metrics"
 
 
 def _route_template(request: Request) -> str:
     route = request.scope.get("route")
     path = getattr(route, "path", None)
-    return path if isinstance(path, str) else request.url.path
+    return path if isinstance(path, str) else "unmatched"
+
+
+async def metrics_middleware(
+    request: Request,
+    call_next: Callable[[Request], Awaitable[Response]],
+) -> Response:
+    """Record Prometheus API latency, request counts, in-flight gauge, and errors."""
+
+    if request.url.path == _METRICS_PATH:
+        return await call_next(request)
+
+    method = request.method.upper()
+    started = time.monotonic()
+    HTTP_REQUESTS_IN_FLIGHT.labels(method=method).inc()
+    status_code = 500
+    try:
+        response = await call_next(request)
+        status_code = response.status_code
+        return response
+    finally:
+        HTTP_REQUESTS_IN_FLIGHT.labels(method=method).dec()
+        record_http_request(
+            method=method,
+            route=_route_template(request),
+            status_code=status_code,
+            duration_seconds=time.monotonic() - started,
+        )
 
 
 async def request_id_middleware(

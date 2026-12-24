@@ -23,11 +23,13 @@ from app.api.errors import (
 )
 from app.api.middleware import (
     ai_usage_middleware,
+    metrics_middleware,
     replay_metrics_middleware,
     request_id_middleware,
 )
 from app.api.router import api_router
 from app.api.routes.health import router as health_router
+from app.api.routes.observability import metrics_router
 from app.config import get_settings
 from app.ingestion.runtime import run_ingestion_runtime
 from app.logging.logger import configure_logging
@@ -85,9 +87,11 @@ def create_app() -> FastAPI:
 
     app.include_router(api_router)
     app.include_router(health_router)
+    app.include_router(metrics_router)
 
     app.middleware("http")(replay_metrics_middleware)
     app.middleware("http")(ai_usage_middleware)
+    app.middleware("http")(metrics_middleware)
     app.middleware("http")(request_id_middleware)
 
     app.add_exception_handler(

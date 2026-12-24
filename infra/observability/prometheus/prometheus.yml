@@ -1,0 +1,28 @@
+# Prometheus scrape configuration for SolaraSphere: Radio Atlas (Phase 5 Story 2.2).
+
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    project: radio-atlas
+
+scrape_configs:
+  - job_name: radio-atlas-api
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["api:8000"]
+        labels:
+          service: radio-atlas-api
+
+  - job_name: radio-atlas-ingestion
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["worker:9101"]
+        labels:
+          service: radio-atlas-ingestion
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+        labels:
+          service: prometheus
