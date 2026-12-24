@@ -26,6 +26,8 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any
 
+from app.logging.context import log_context
+
 _failures: dict[str, int] = {}
 _failures_lock = threading.Lock()
 
@@ -77,43 +79,44 @@ def job_run(
 
     run = JobRun(job=job, run_id=uuid.uuid4().hex[:12])
     base = {"operation": operation, "job": job, "run_id": run.run_id, **fields}
-    logger.info(f"Job {job} started", extra={"event": "job_started", **base})
-    started = time.monotonic()
-    try:
-        yield run
-    except Exception as error:
+    with log_context(operation=operation, job=job, run_id=run.run_id):
+        logger.info(f"Job {job} started", extra={"event": "job_started", **base})
+        started = time.monotonic()
+        try:
+            yield run
+        except Exception as error:
+            duration_ms = round((time.monotonic() - started) * 1000)
+            with _failures_lock:
+                failures = _failures[job] = _failures.get(job, 0) + 1
+            logger.error(
+                f"Job {job} failed; will retry on next schedule",
+                extra={
+                    "event": "job_failed",
+                    **base,
+                    **run.counts,
+                    "duration_ms": duration_ms,
+                    "error_type": type(error).__name__,
+                    "error": str(error)[:500],
+                    "consecutive_failures": failures,
+                    "retry": "next_schedule",
+                    "retry_in_seconds": retry_in_seconds,
+                },
+                exc_info=True,
+            )
+            raise
+
         duration_ms = round((time.monotonic() - started) * 1000)
         with _failures_lock:
-            failures = _failures[job] = _failures.get(job, 0) + 1
-        logger.error(
-            f"Job {job} failed; will retry on next schedule",
-            extra={
-                "event": "job_failed",
-                **base,
-                **run.counts,
-                "duration_ms": duration_ms,
-                "error_type": type(error).__name__,
-                "error": str(error)[:500],
-                "consecutive_failures": failures,
-                "retry": "next_schedule",
-                "retry_in_seconds": retry_in_seconds,
-            },
-            exc_info=True,
-        )
-        raise
-
-    duration_ms = round((time.monotonic() - started) * 1000)
-    with _failures_lock:
-        recovered = _failures.pop(job, 0)
-    extra: dict[str, Any] = {
-        "event": "job_completed",
-        **base,
-        **run.counts,
-        "duration_ms": duration_ms,
-    }
-    if recovered:
-        extra["recovered_after_failures"] = recovered
-    if run.warnings:
-        extra["warnings"] = run.warnings
-    log = logger.warning if run.warnings else logger.info
-    log(f"Job {job} completed", extra=extra)
+            recovered = _failures.pop(job, 0)
+        extra: dict[str, Any] = {
+            "event": "job_completed",
+            **base,
+            **run.counts,
+            "duration_ms": duration_ms,
+        }
+        if recovered:
+            extra["recovered_after_failures"] = recovered
+        if run.warnings:
+            extra["warnings"] = run.warnings
+        log = logger.warning if run.warnings else logger.info
+        log(f"Job {job} completed", extra=extra)

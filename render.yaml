@@ -41,6 +41,8 @@ services:
         value: production
       - key: RADIO_ATLAS_LOG_LEVEL
         value: INFO
+      - key: RADIO_ATLAS_SERVICE_NAME
+        value: radio-atlas-api
       - key: RADIO_ATLAS_DATABASE_URL
         fromDatabase:
           name: radio-atlas-db
@@ -83,6 +85,10 @@ services:
     envVars:
       - key: RADIO_ATLAS_ENV
         value: production
+      - key: RADIO_ATLAS_LOG_LEVEL
+        value: INFO
+      - key: RADIO_ATLAS_SERVICE_NAME
+        value: radio-atlas-ingestion
       - key: RADIO_ATLAS_DATABASE_URL
         fromDatabase:
           name: radio-atlas-db

@@ -73,6 +73,8 @@ class Settings(BaseSettings):
 
     radio_atlas_env: str = "development"
     radio_atlas_log_level: str = "INFO"
+    radio_atlas_service_name: str = ""
+    radio_atlas_http_access_log_enabled: bool = True
     radio_atlas_database_url: str
     # Replay sessions idle this long are deleted by the worker (hourly).
     radio_atlas_replay_session_ttl_seconds: int = Field(default=86400, gt=0)

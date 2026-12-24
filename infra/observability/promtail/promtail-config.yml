@@ -1,0 +1,76 @@
+# Promtail log-shipping pipeline for SolaraSphere: Radio Atlas.
+#
+# Discovers Radio Atlas containers via the Docker socket, parses standardized
+# JSON lines emitted by app/logging/logger.py, promotes low-cardinality fields
+# to Loki stream labels, and attaches high-cardinality correlation ids as
+# structured metadata for fast search and filtering.
+
+server:
+  http_listen_port: 9080
+  grpc_listen_port: 0
+  log_level: warn
+
+positions:
+  filename: /tmp/positions.yaml
+
+clients:
+  - url: http://loki:3100/loki/api/v1/push
+    batchwait: 1s
+    batchsize: 1048576
+
+scrape_configs:
+  - job_name: radio-atlas-docker
+    docker_sd_configs:
+      - host: unix:///var/run/docker.sock
+        refresh_interval: 10s
+        filters:
+          - name: label
+            values: ["radio_atlas.observability=true"]
+    relabel_configs:
+      - source_labels: ["__meta_docker_container_name"]
+        regex: "/(.*)"
+        target_label: container
+      - source_labels: ["__meta_docker_container_label_radio_atlas_service"]
+        target_label: service
+      - source_labels: ["__meta_docker_container_log_stream"]
+        target_label: stream
+    pipeline_stages:
+      - docker: {}
+      - json:
+          expressions:
+            timestamp: timestamp
+            level: level
+            service: service
+            env: env
+            logger: logger
+            operation: operation
+            event: event
+            job: job
+            alert: alert
+            request_id: request_id
+            run_id: run_id
+            trace_id: trace_id
+            span_id: span_id
+            status_code: status_code
+            route: route
+      - labels:
+          service:
+          env:
+          level:
+          operation:
+          event:
+          alert:
+      - structured_metadata:
+          request_id:
+          run_id:
+          trace_id:
+          span_id:
+          job:
+          logger:
+          status_code:
+          route:
+      - timestamp:
+          source: timestamp
+          format: RFC3339Nano
+          fallback_formats:
+            - RFC3339

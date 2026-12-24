@@ -124,6 +124,7 @@ ADR-003-provider-abstraction.md
 | ADR-009 | Visualization and Animation Semantics | Accepted |
 | ADR-010 | Standardize Globe Overlays on Three.js | Accepted |
 | ADR-011 | AI Model and Daily Cost Budget for Phase 4 | Accepted |
+| ADR-012 | Production Observability Architecture | Accepted |
 
 ---
 
