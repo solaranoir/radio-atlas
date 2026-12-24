@@ -32,6 +32,10 @@ class Settings(BaseSettings):
     # need no raw-spot rollup (issue #110). Off: every hour is rolled up from
     # raw spots, as before.
     radio_atlas_live_rollups_enabled: bool = True
+    # Build daily rollups from 24 completed hourly rollup buckets instead of
+    # rescanning raw spots (issue #128, Story 5.4). Falls back to raw spots
+    # whenever fewer than 24 hourly buckets exist for the day.
+    radio_atlas_daily_from_hourly_enabled: bool = False
     # Sentinel pipeline health collection (P2, ATLAS-101..103). Off by default
     # until staging verification completes.
     radio_atlas_sentinel_collection_enabled: bool = False

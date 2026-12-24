@@ -127,6 +127,9 @@ def forecast_response(forecast: Forecast) -> ForecastResponse:
     )
 
 
+FORECAST_CONCURRENCY_LIMIT = 4
+
+
 async def run(
     cache: ForecastCache,
     targets: list[BandTarget | StationTarget],
@@ -135,29 +138,43 @@ async def run(
     response: Response,
 ) -> ForecastsResponse:
     check_horizon(horizon_hours)
+    semaphore = asyncio.Semaphore(FORECAST_CONCURRENCY_LIMIT)
+
+    async def evaluate(
+        target: BandTarget | StationTarget,
+    ) -> tuple[ForecastResponse | None, UnavailableResponse | None]:
+        async with semaphore:
+            try:
+                forecast = await cache.forecast(target, horizon_hours=horizon_hours, model=model)
+            except ForecastUnavailableError as error:
+                if error.reason in REQUEST_ERRORS:
+                    raise APIError(422, REQUEST_ERRORS[error.reason], str(error)) from error
+                return (
+                    None,
+                    UnavailableResponse(
+                        target=target_response(target), reason=error.reason, message=str(error)
+                    ),
+                )
+            except ForecastContractError:
+                # Logged by the service. One broken forecast shouldn't sink the rest.
+                return (
+                    None,
+                    UnavailableResponse(
+                        target=target_response(target),
+                        reason="forecast_failed",
+                        message=FAILED_MESSAGE,
+                    ),
+                )
+            return forecast_response(forecast), None
+
+    outcomes = await asyncio.gather(*(evaluate(target) for target in targets))
     forecasts: list[ForecastResponse] = []
     unavailable: list[UnavailableResponse] = []
-    for target in targets:
-        try:
-            forecast = await cache.forecast(target, horizon_hours=horizon_hours, model=model)
-        except ForecastUnavailableError as error:
-            if error.reason in REQUEST_ERRORS:
-                raise APIError(422, REQUEST_ERRORS[error.reason], str(error)) from error
-            unavailable.append(
-                UnavailableResponse(
-                    target=target_response(target), reason=error.reason, message=str(error)
-                )
-            )
-            continue
-        except ForecastContractError:
-            # Logged by the service. One broken forecast shouldn't sink the rest.
-            unavailable.append(
-                UnavailableResponse(
-                    target=target_response(target), reason="forecast_failed", message=FAILED_MESSAGE
-                )
-            )
-            continue
-        forecasts.append(forecast_response(forecast))
+    for forecast_item, unavailable_item in outcomes:
+        if forecast_item is not None:
+            forecasts.append(forecast_item)
+        if unavailable_item is not None:
+            unavailable.append(unavailable_item)
     # Answers, refusals included, hold until the next rollup.
     seconds = (cache.fresh_until() - cache.now()).total_seconds()
     response.headers["Cache-Control"] = f"public, max-age={max(int(seconds), 0)}"

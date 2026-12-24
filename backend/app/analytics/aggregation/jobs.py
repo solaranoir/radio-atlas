@@ -12,9 +12,12 @@ from app.analytics.aggregation.persistence import (
 )
 from app.analytics.aggregation.queries import (
     build_daily_band_aggregation_query,
+    build_daily_band_from_hourly_query,
     build_daily_station_aggregation_query,
+    build_daily_station_from_hourly_query,
     build_hourly_band_aggregation_query,
     build_hourly_station_aggregation_query,
+    count_hourly_band_buckets,
 )
 from app.analytics.aggregation.station_tops import refresh_station_top
 from app.infrastructure.database.models import (
@@ -200,6 +203,65 @@ def run_daily_aggregation(
     return _bucket_counts(band_rows, station_count)
 
 
+HOURS_PER_DAY = 24
+
+
+def run_daily_aggregation_from_hourly(
+    session: Session,
+    *,
+    bucket_start: datetime,
+) -> AggregationCounts:
+    """Build a daily rollup from 24 hourly rollup buckets, falling back to raw spots (#128).
+
+    When all 24 hourly buckets exist in ``analytics_band_hourly``, daily band
+    and station rollups are computed by aggregating the hourly tables rather
+    than rescanning millions of raw spots. If any hour is missing, this falls
+    back transparently to ``run_daily_aggregation`` so partial days are never
+    undercounted.
+    """
+
+    start_time = floor_to_day(bucket_start)
+    end_time = start_time + timedelta(days=1)
+
+    if count_hourly_band_buckets(session, start_time=start_time, end_time=end_time) < HOURS_PER_DAY:
+        return run_daily_aggregation(session, bucket_start=start_time)
+
+    band_result = session.execute(
+        build_daily_band_from_hourly_query(
+            start_time=start_time,
+            end_time=end_time,
+        )
+    )
+    band_rows = [dict(row) for row in band_result.mappings().all()]
+    upsert_band_rollups(
+        session,
+        model=AnalyticsBandDaily,
+        rows=band_rows,
+    )
+
+    station_count = 0
+    for direction in ("sender", "receiver"):
+        station_result = session.execute(
+            build_daily_station_from_hourly_query(
+                start_time=start_time,
+                end_time=end_time,
+                direction=direction,
+            )
+        )
+        station_rows = [dict(row) for row in station_result.mappings().all()]
+        upsert_station_rollups(
+            session,
+            model=AnalyticsStationDaily,
+            rows=station_rows,
+            direction=direction,
+        )
+        station_count += len(station_rows)
+
+    refresh_station_top(session, resolution="day", bucket_start=start_time)
+
+    return _bucket_counts(band_rows, station_count)
+
+
 def run_hourly_backfill(
     session: Session,
     *,
@@ -291,25 +353,30 @@ def run_daily_incremental_refresh(
     *,
     now: datetime,
     lookback_days: int = 2,
+    from_hourly: bool = False,
 ) -> AggregationCounts:
-    """Rebuild the last ``lookback_days`` completed days from raw spots.
+    """Rebuild the last ``lookback_days`` completed days.
 
     Days already rolled up by the retention job are skipped: their raw spots
     may be partly or fully deleted, and recomputing would overwrite the
     retention rollups with lower counts. This is what lets the raw-spot
     retention window be shorter than the refresh lookback.
+
+    When ``from_hourly`` is enabled (#128), days with 24 complete hourly
+    buckets are rolled up from ``analytics_*_hourly`` instead of raw spots.
     """
 
     counts = AggregationCounts()
     current_day = floor_to_day(now)
     day = current_day - timedelta(days=lookback_days)
+    aggregator = run_daily_aggregation_from_hourly if from_hourly else run_daily_aggregation
 
     while day < current_day:
         lock_rollup_day(session, day)
         if is_day_retained(session, day):
             counts.days_skipped += 1
         else:
-            counts.add(run_daily_aggregation(session, bucket_start=day))
+            counts.add(aggregator(session, bucket_start=day))
         day += timedelta(days=1)
 
     return counts

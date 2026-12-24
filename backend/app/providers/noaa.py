@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime
 from time import perf_counter
 from typing import Any
@@ -47,7 +48,7 @@ class NOAAProvider(PollingObservationProvider):
         http_client: JsonHttpClient | None = None,
         base_url: str = DEFAULT_NOAA_BASE_URL,
     ) -> None:
-        self._http_client = http_client or JsonHttpClient()
+        self._http_client = http_client or JsonHttpClient(conditional_cache=True)
         self._owns_http_client = http_client is None
         self._base_url = base_url.rstrip("/")
 
@@ -100,14 +101,17 @@ class NOAAProvider(PollingObservationProvider):
         )
 
         try:
-            observations: list[ProviderObservation] = []
-
-            observations.extend(await self._fetch_solar_flux())
-            observations.extend(await self._fetch_kp())
-            observations.extend(await self._fetch_sunspots())
-            observations.extend(await self._fetch_aurora())
-            observations.extend(await self._fetch_magnetic_field())
-            observations.extend(await self._fetch_solar_wind())
+            feed_batches = await asyncio.gather(
+                self._fetch_solar_flux(),
+                self._fetch_kp(),
+                self._fetch_sunspots(),
+                self._fetch_aurora(),
+                self._fetch_magnetic_field(),
+                self._fetch_solar_wind(),
+            )
+            observations: list[ProviderObservation] = [
+                observation for batch in feed_batches for observation in batch
+            ]
 
         except Exception as exc:
             duration_ms = round(

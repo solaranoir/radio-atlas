@@ -99,6 +99,8 @@ def _hourly(
 
 
 def _daily(session: Session, *, now: datetime) -> AggregationCounts:
+    if get_settings().radio_atlas_daily_from_hourly_enabled:
+        return run_daily_incremental_refresh(session, now=now, from_hourly=True)
     return run_daily_incremental_refresh(session, now=now)
 
 
