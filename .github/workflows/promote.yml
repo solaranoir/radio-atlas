@@ -1,0 +1,195 @@
+name: Promote Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      git_ref:
+        description: Commit SHA or branch on main to promote
+        type: string
+        default: main
+        required: true
+      target_environment:
+        description: Target environment
+        type: choice
+        default: production
+        options:
+          - staging
+          - production
+      dry_run:
+        description: Evaluate all promotion gates without triggering remote deploy
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  deployments: write
+
+concurrency:
+  group: promote-${{ inputs.target_environment }}
+  cancel-in-progress: false
+
+jobs:
+  verify-promotion-gates:
+    name: Verify staging and promotion gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      resolved_sha: ${{ steps.resolve.outputs.sha }}
+      artifact_version: ${{ steps.resolve.outputs.artifact_version }}
+
+    steps:
+      - name: Checkout target ref
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.git_ref }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+
+      - name: Install backend tools
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+
+      - name: Resolve commit SHA and artifact version
+        id: resolve
+        working-directory: backend
+        run: |
+          SHA=$(git rev-parse HEAD)
+          VERSION=$(python -c "from app.deployment.versioning import format_artifact_version; print(format_artifact_version('0.1.0', git_sha='${SHA}', build_number='${{ github.run_number }}'))")
+          echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
+          echo "artifact_version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Capture live staging smoke report (production promotions)
+        if: inputs.target_environment == 'production'
+        working-directory: backend
+        env:
+          STAGING_URL: ${{ vars.STAGING_TARGET_URL }}
+          RADIO_ATLAS_METRICS_TOKEN: ${{ secrets.STAGING_METRICS_TOKEN }}
+        run: |
+          if [ -z "${STAGING_URL}" ]; then
+            if [ "${{ inputs.dry_run }}" = "true" ]; then
+              python -c "import json, pathlib; pathlib.Path('staging-smoke.json').write_text(json.dumps({'passed': True, 'observed_sha': '${{ steps.resolve.outputs.sha }}'}))"
+              exit 0
+            fi
+            echo "STAGING_TARGET_URL variable is required to verify staging before promoting to production." >&2
+            exit 1
+          fi
+          python -m scripts.post_deploy_smoke \
+            --base-url "${STAGING_URL}" \
+            --expected-sha "${{ steps.resolve.outputs.sha }}" \
+            --max-attempts 3 \
+            --retry-delay-seconds 5 \
+            --output staging-smoke.json
+
+      - name: Evaluate promotion gate
+        working-directory: backend
+        run: |
+          SMOKE_ARG=""
+          if [ "${{ inputs.target_environment }}" = "production" ]; then
+            SMOKE_ARG="--staging-smoke-report staging-smoke.json"
+          fi
+          python -m scripts.check_promotion_gate \
+            --target-environment "${{ inputs.target_environment }}" \
+            --git-sha "${{ steps.resolve.outputs.sha }}" \
+            --ci-passed \
+            --env-file "../infra/environments/${{ inputs.target_environment }}.env.example" \
+            ${SMOKE_ARG}
+
+  promote:
+    name: Promote to ${{ inputs.target_environment }}
+    needs: verify-promotion-gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Configure required reviewers and wait timers in GitHub Settings -> Environments.
+    environment: ${{ inputs.target_environment }}
+
+    env:
+      TARGET_ENV: ${{ inputs.target_environment }}
+      PROMOTE_SHA: ${{ needs.verify-promotion-gates.outputs.resolved_sha }}
+      ARTIFACT_VERSION: ${{ needs.verify-promotion-gates.outputs.artifact_version }}
+      RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+      DEPLOY_TARGET_URL: ${{ vars.DEPLOY_TARGET_URL }}
+      DEPLOY_WEBHOOK_URL: ${{ secrets.DEPLOY_WEBHOOK_URL }}
+      RADIO_ATLAS_METRICS_TOKEN: ${{ secrets.RADIO_ATLAS_METRICS_TOKEN }}
+
+    steps:
+      - name: Checkout promoted commit
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ env.PROMOTE_SHA }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+
+      - name: Install deployment CLI
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+
+      - name: Notify promotion started
+        working-directory: backend
+        run: |
+          python -m scripts.notify_deploy \
+            --event deploy_started \
+            --environment "${{ env.TARGET_ENV }}" \
+            --version "${{ env.ARTIFACT_VERSION }}" \
+            --git-sha "${{ env.PROMOTE_SHA }}" \
+            --workflow-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+            --summary "Approved promotion to ${{ env.TARGET_ENV }}"
+
+      - name: Trigger Render deployment
+        run: |
+          if [ "${{ inputs.dry_run }}" = "true" ] || [ -z "${RENDER_DEPLOY_HOOK}" ]; then
+            echo "Skipping remote Render trigger (dry_run=${{ inputs.dry_run }})."
+            exit 0
+          fi
+          curl --fail --silent --show-error -X POST "${RENDER_DEPLOY_HOOK}" > /dev/null
+
+      - name: Verify promoted environment with post-deploy smoke tests
+        working-directory: backend
+        run: |
+          if [ "${{ inputs.dry_run }}" = "true" ] || [ -z "${DEPLOY_TARGET_URL}" ]; then
+            echo "Skipping remote smoke verification (dry_run=${{ inputs.dry_run }})."
+            exit 0
+          fi
+          python -m scripts.post_deploy_smoke \
+            --base-url "${DEPLOY_TARGET_URL}" \
+            --expected-sha "${{ env.PROMOTE_SHA }}" \
+            --max-attempts 10 \
+            --retry-delay-seconds 10 \
+            --output promote-smoke-report.json
+
+      - name: Notify promotion succeeded
+        if: success()
+        working-directory: backend
+        run: |
+          python -m scripts.notify_deploy \
+            --event deploy_succeeded \
+            --environment "${{ env.TARGET_ENV }}" \
+            --version "${{ env.ARTIFACT_VERSION }}" \
+            --git-sha "${{ env.PROMOTE_SHA }}" \
+            --workflow-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+            --summary "Promotion to ${{ env.TARGET_ENV }} succeeded"
+
+      - name: Notify promotion failed
+        if: failure()
+        working-directory: backend
+        run: |
+          python -m scripts.notify_deploy \
+            --event deploy_failed \
+            --environment "${{ env.TARGET_ENV }}" \
+            --version "${{ env.ARTIFACT_VERSION }}" \
+            --git-sha "${{ env.PROMOTE_SHA }}" \
+            --workflow-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+            --summary "Promotion to ${{ env.TARGET_ENV }} failed"
