@@ -28,3 +28,17 @@ it("keeps the newest observations when over the limit and skips bad timestamps",
 
     expect(merged.map((o) => o.id)).toEqual([2, 3]);
 });
+
+it("preserves array identity on empty frames when no buffered observations expire", () => {
+    const current = [
+        observationFixture(1, "2026-01-01T00:50:00Z"),
+        observationFixture(2, "2026-01-01T00:55:00Z"),
+    ];
+
+    const unchanged = mergeReplayObservations(current, [], "2026-01-01T01:00:00Z", 1);
+    expect(unchanged).toBe(current);
+
+    const expired = mergeReplayObservations(current, [], "2026-01-01T01:06:00Z", 1);
+    expect(expired).not.toBe(current);
+    expect(expired.map((o) => o.id)).toEqual([2]);
+});

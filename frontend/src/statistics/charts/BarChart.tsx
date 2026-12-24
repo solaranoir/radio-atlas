@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { formatAxisNumber, linearScale, niceTicks } from "../scale";
 import { ChartTooltip } from "./ChartCard";
 import { useElementWidth } from "./useElementWidth";
@@ -50,17 +50,44 @@ function barPath(x: number, y: number, width: number, height: number, roundEnd: 
  * focusable hit target (the full row height) with its own tooltip; the total
  * is labelled at the bar's tip.
  */
-export function BarChart({ label, rows, formatValue, labelWidth = 88 }: BarChartProps) {
+export const BarChart = memo(function BarChart({ label, rows, formatValue, labelWidth = 88 }: BarChartProps) {
     const [container, width] = useElementWidth<HTMLDivElement>();
     const [active, setActive] = useState<string | null>(null);
 
-    const totals = rows.map((row) => row.segments.reduce((sum, segment) => sum + segment.value, 0));
-    const ticks = niceTicks(0, Math.max(...totals, 0));
-    const left = labelWidth;
-    const plotWidth = Math.max(width - left - MARGIN.right, 1);
-    const height = MARGIN.top + rows.length * ROW + MARGIN.bottom;
-    const x = linearScale(0, ticks[ticks.length - 1], left, left + plotWidth);
-    const activeIndex = rows.findIndex((row) => row.key === active);
+    const layout = useMemo(() => {
+        const totals = rows.map((row) => row.segments.reduce((sum, segment) => sum + segment.value, 0));
+        const ticks = niceTicks(0, Math.max(...totals, 0));
+        const left = labelWidth;
+        const plotWidth = Math.max(width - left - MARGIN.right, 1);
+        const height = MARGIN.top + rows.length * ROW + MARGIN.bottom;
+        const x = linearScale(0, ticks[ticks.length - 1], left, left + plotWidth);
+        const renderedRows = rows.map((row, index) => {
+            const top = MARGIN.top + index * ROW;
+            const barTop = top + (ROW - BAR) / 2;
+            const visible = row.segments.filter((segment) => segment.value > 0);
+            let cursor = left;
+            const paths = visible.map((segment, segmentIndex) => {
+                const isLast = segmentIndex === visible.length - 1;
+                const segmentWidth = x(segment.value) - left;
+                const drawn = Math.max(segmentWidth - (isLast ? 0 : GAP), 1);
+                const d = barPath(cursor, barTop, drawn, BAR, isLast);
+                cursor += segmentWidth;
+                return { key: segment.key, d, color: segment.color };
+            });
+            const summary = row.segments.map((segment) => `${segment.label} ${formatValue(segment.value)}`).join(", ");
+            return {
+                row,
+                top,
+                total: totals[index],
+                ariaLabel: `${row.label}: ${formatValue(totals[index])}${row.segments.length > 1 ? ` (${summary})` : ""}`,
+                paths,
+            };
+        });
+        return { totals, ticks, left, plotWidth, height, x, renderedRows };
+    }, [rows, width, labelWidth, formatValue]);
+
+    const { totals, ticks, left, plotWidth, height, x, renderedRows } = layout;
+    const activeIndex = active === null ? -1 : rows.findIndex((row) => row.key === active);
     const activeRow = activeIndex >= 0 ? rows[activeIndex] : null;
 
     return (
@@ -74,42 +101,30 @@ export function BarChart({ label, rows, formatValue, labelWidth = 88 }: BarChart
                         </text>
                     </g>
                 ))}
-                {rows.map((row, index) => {
-                    const top = MARGIN.top + index * ROW;
-                    const barTop = top + (ROW - BAR) / 2;
-                    const visible = row.segments.filter((segment) => segment.value > 0);
-                    let cursor = left;
-                    const summary = row.segments.map((segment) => `${segment.label} ${formatValue(segment.value)}`).join(", ");
-                    return (
-                        <g
-                            key={row.key}
-                            className={row.key === active ? "chart__bar-row is-active" : "chart__bar-row"}
-                            tabIndex={0}
-                            role="img"
-                            aria-label={`${row.label}: ${formatValue(totals[index])}${row.segments.length > 1 ? ` (${summary})` : ""}`}
-                            onPointerEnter={() => setActive(row.key)}
-                            onPointerLeave={() => setActive(null)}
-                            onFocus={() => setActive(row.key)}
-                            onBlur={() => setActive(null)}
-                        >
-                            <rect className="chart__hit" x={0} y={top} width={width} height={ROW} />
-                            <text className="chart__category" x={left - 8} y={top + ROW / 2} textAnchor="end" dominantBaseline="middle">
-                                {row.label}
-                            </text>
-                            {visible.map((segment, segmentIndex) => {
-                                const isLast = segmentIndex === visible.length - 1;
-                                const segmentWidth = x(segment.value) - left;
-                                const drawn = Math.max(segmentWidth - (isLast ? 0 : GAP), 1);
-                                const path = barPath(cursor, barTop, drawn, BAR, isLast);
-                                cursor += segmentWidth;
-                                return <path key={segment.key} d={path} fill={segment.color} />;
-                            })}
-                            <text className="chart__value" x={x(totals[index]) + 6} y={top + ROW / 2} dominantBaseline="middle">
-                                {formatValue(totals[index])}
-                            </text>
-                        </g>
-                    );
-                })}
+                {renderedRows.map(({ row, top, total, ariaLabel, paths }) => (
+                    <g
+                        key={row.key}
+                        className={row.key === active ? "chart__bar-row is-active" : "chart__bar-row"}
+                        tabIndex={0}
+                        role="img"
+                        aria-label={ariaLabel}
+                        onPointerEnter={() => setActive(row.key)}
+                        onPointerLeave={() => setActive(null)}
+                        onFocus={() => setActive(row.key)}
+                        onBlur={() => setActive(null)}
+                    >
+                        <rect className="chart__hit" x={0} y={top} width={width} height={ROW} />
+                        <text className="chart__category" x={left - 8} y={top + ROW / 2} textAnchor="end" dominantBaseline="middle">
+                            {row.label}
+                        </text>
+                        {paths.map((segment) => (
+                            <path key={segment.key} d={segment.d} fill={segment.color} />
+                        ))}
+                        <text className="chart__value" x={x(total) + 6} y={top + ROW / 2} dominantBaseline="middle">
+                            {formatValue(total)}
+                        </text>
+                    </g>
+                ))}
             </svg>
             {activeRow && (
                 <ChartTooltip
@@ -125,4 +140,4 @@ export function BarChart({ label, rows, formatValue, labelWidth = 88 }: BarChart
             )}
         </div>
     );
-}
+});

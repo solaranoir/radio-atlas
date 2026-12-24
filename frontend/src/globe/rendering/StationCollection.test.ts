@@ -76,4 +76,29 @@ describe("StationCollection", () => {
 
         expect(collection.group.children).toHaveLength(0);
     });
+
+    it("shares one SphereGeometry across all markers and supports O(1) lookup", () => {
+        const collection = new StationCollection();
+
+        collection.setStations([stationOne, stationTwo]);
+
+        const first = collection.getMarker(stationOne.id);
+        const second = collection.getMarker(stationTwo.id);
+        expect(first).toBeDefined();
+        expect(second).toBeDefined();
+        expect(first?.geometry).toBe(second?.geometry);
+
+        const initialGeometry = first?.geometry;
+        const initialMaterial = first?.material;
+        collection.setStations([{ ...stationOne, callsign: "KK7QEA/M" }]);
+
+        expect(collection.getMarker(stationOne.id)?.geometry).toBe(
+            initialGeometry,
+        );
+        expect(collection.getMarker(stationOne.id)?.material).toBe(
+            initialMaterial,
+        );
+
+        collection.dispose();
+    });
 });

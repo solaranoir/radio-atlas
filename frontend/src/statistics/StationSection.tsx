@@ -1,3 +1,4 @@
+import { memo, useMemo } from "react";
 import { TOP_STATION_LIMIT, type StationStatistics } from "../api/statistics";
 import type { Resource } from "./useStatistics";
 import { BarChart } from "./charts/BarChart";
@@ -11,14 +12,28 @@ interface StationSectionProps {
     rangeLabel: string;
 }
 
-export function StationSection({ stations, callsign, rangeLabel }: StationSectionProps) {
-    const rows = stations.data ?? [];
+const EMPTY_STATIONS: StationStatistics[] = [];
+
+export const StationSection = memo(function StationSection({ stations, callsign, rangeLabel }: StationSectionProps) {
+    const rows = stations.data ?? EMPTY_STATIONS;
     const empty = stations.data === null
         ? ""
         : rows.length
             ? null
             : callsign ? `${callsign} has no reports in this range.` : "No station activity in this range.";
     const title = callsign ? `Station ${callsign}` : `Top ${TOP_STATION_LIMIT} stations`;
+    const barRows = useMemo(
+        () => rows.map((row) => ({
+            key: row.callsign,
+            label: row.callsign,
+            segments: [
+                { key: "sent", label: "Sent", value: row.activity.sender_activity, color: SENT_COLOR },
+                { key: "received", label: "Received", value: row.activity.receiver_activity, color: RECEIVED_COLOR },
+            ],
+            details: [{ key: "snr", label: "Average SNR", value: formatSnr(row.signal_quality.average_snr_db) }],
+        })),
+        [rows],
+    );
 
     return (
         <ChartCard
@@ -50,16 +65,8 @@ export function StationSection({ stations, callsign, rangeLabel }: StationSectio
             <BarChart
                 label={`${title}: reports sent and received`}
                 formatValue={formatCount}
-                rows={rows.map((row) => ({
-                    key: row.callsign,
-                    label: row.callsign,
-                    segments: [
-                        { key: "sent", label: "Sent", value: row.activity.sender_activity, color: SENT_COLOR },
-                        { key: "received", label: "Received", value: row.activity.receiver_activity, color: RECEIVED_COLOR },
-                    ],
-                    details: [{ key: "snr", label: "Average SNR", value: formatSnr(row.signal_quality.average_snr_db) }],
-                }))}
+                rows={barRows}
             />
         </ChartCard>
     );
-}
+});

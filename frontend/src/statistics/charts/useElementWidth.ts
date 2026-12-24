@@ -11,7 +11,7 @@ export function useElementWidth<T extends HTMLElement>(fallback = 640) {
         const observer = new ResizeObserver(([entry]) => {
             const measured = Math.floor(entry.contentRect.width);
             if (measured > 0)
-                setWidth(measured);
+                setWidth((previous) => (previous === measured ? previous : measured));
         });
         observer.observe(element);
         return () => observer.disconnect();
