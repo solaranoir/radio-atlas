@@ -1,0 +1,86 @@
+name: Rollback Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_environment:
+        description: Environment to roll back
+        type: choice
+        default: staging
+        options:
+          - staging
+          - production
+      target_deploy_id:
+        description: Known-good Render deploy ID (dep-...)
+        type: string
+        required: true
+      expected_previous_sha:
+        description: Optional expected git SHA to verify on /version after rollback
+        type: string
+        default: ""
+      reason:
+        description: Reason for rollback (recorded in notifications and audit log)
+        type: string
+        default: "Manual operator rollback"
+      dry_run:
+        description: Validate rollback workflow and notifications without calling Render API
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  deployments: write
+
+concurrency:
+  group: rollback-${{ inputs.target_environment }}
+  cancel-in-progress: false
+
+jobs:
+  rollback:
+    name: Roll back ${{ inputs.target_environment }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: ${{ inputs.target_environment }}
+
+    env:
+      RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+      RENDER_SERVICE_ID: ${{ secrets.RENDER_SERVICE_ID }}
+      DEPLOY_TARGET_URL: ${{ vars.DEPLOY_TARGET_URL }}
+      DEPLOY_WEBHOOK_URL: ${{ secrets.DEPLOY_WEBHOOK_URL }}
+      RADIO_ATLAS_METRICS_TOKEN: ${{ secrets.RADIO_ATLAS_METRICS_TOKEN }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+
+      - name: Install backend deployment CLI
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+
+      - name: Execute Render rollback and verify health
+        working-directory: backend
+        run: |
+          DRY_FLAG=""
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            DRY_FLAG="--dry-run"
+          fi
+          SHA_ARGS=""
+          if [ -n "${{ inputs.expected_previous_sha }}" ]; then
+            SHA_ARGS="--expected-previous-sha ${{ inputs.expected_previous_sha }}"
+          fi
+          python -m scripts.trigger_rollback \
+            --environment "${{ inputs.target_environment }}" \
+            --target-deploy-id "${{ inputs.target_deploy_id }}" \
+            --reason "${{ inputs.reason }}" \
+            --workflow-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+            ${SHA_ARGS} \
+            ${DRY_FLAG}

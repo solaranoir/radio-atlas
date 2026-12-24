@@ -151,6 +151,24 @@ jobs:
             --workflow-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
             --summary "Deployment and smoke checks passed"
 
+      - name: Automatic rollback on smoke-test failure
+        if: failure() && steps.smoke.outcome == 'failure'
+        working-directory: backend
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          RENDER_SERVICE_ID: ${{ secrets.RENDER_SERVICE_ID }}
+          PREVIOUS_DEPLOY_ID: ${{ vars.LAST_KNOWN_GOOD_DEPLOY_ID }}
+        run: |
+          if [ -z "${RENDER_API_KEY}" ] || [ -z "${RENDER_SERVICE_ID}" ] || [ -z "${PREVIOUS_DEPLOY_ID}" ]; then
+            echo "Rollback secrets/variables not configured; see docs/deployment/Rollback_Procedures.md for manual rollback."
+            exit 0
+          fi
+          python -m scripts.trigger_rollback \
+            --environment "${{ env.TARGET_ENV }}" \
+            --target-deploy-id "${PREVIOUS_DEPLOY_ID}" \
+            --reason "Automated rollback triggered after post-deploy smoke failure on ${{ env.DEPLOY_SHA }}" \
+            --workflow-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+
       - name: Notify deployment failed
         if: failure()
         working-directory: backend
