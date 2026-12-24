@@ -428,6 +428,7 @@ class SentinelHealthRepository:
         session: Session,
         *,
         source: str | None = None,
+        stage: str | None = None,
     ) -> list[InstrumentHealth]:
         """Return latest persisted health snapshots ordered deterministically."""
         stmt = (
@@ -440,6 +441,8 @@ class SentinelHealthRepository:
         )
         if source is not None:
             stmt = stmt.where(SentinelHealthCurrentRecord.source == source)
+        if stage is not None:
+            stmt = stmt.where(SentinelHealthCurrentRecord.stage == stage)
         rows = session.scalars(stmt).all()
         return [_record_to_instrument_health(row) for row in rows]
 
@@ -448,9 +451,11 @@ class SentinelHealthRepository:
         session: Session,
         *,
         instrument_id: str | None = None,
+        source: str | None = None,
         stage: str | None = None,
         start: datetime | None = None,
         end: datetime | None = None,
+        incidents_only: bool = False,
         limit: int = 50,
         offset: int = 0,
     ) -> list[SentinelHealthEventRecord]:
@@ -461,8 +466,17 @@ class SentinelHealthRepository:
         )
         if instrument_id is not None:
             stmt = stmt.where(SentinelHealthEventRecord.instrument_id == instrument_id)
+        if source is not None:
+            stmt = stmt.where(SentinelHealthEventRecord.source == source)
         if stage is not None:
             stmt = stmt.where(SentinelHealthEventRecord.stage == stage)
+        if incidents_only:
+            stmt = stmt.where(
+                (SentinelHealthEventRecord.availability != Availability.REACHABLE.value)
+                | (SentinelHealthEventRecord.freshness == Freshness.STALE.value)
+                | (SentinelHealthEventRecord.integrity == Integrity.INVALID.value)
+                | (SentinelHealthEventRecord.error_code.is_not(None))
+            )
         if start is not None:
             stmt = stmt.where(
                 SentinelHealthEventRecord.checked_at >= ensure_utc(start, field_name="start")
