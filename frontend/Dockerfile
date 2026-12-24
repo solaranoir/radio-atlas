@@ -34,10 +34,12 @@ LABEL org.opencontainers.image.title="SolaraSphere Radio Atlas Frontend" \
       org.opencontainers.image.revision="${GIT_SHA}" \
       org.opencontainers.image.created="${BUILD_TIME}"
 
+USER 0
+RUN apk upgrade --no-cache
+USER 101
+
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=builder /app/dist /usr/share/nginx/html
-
-USER 101
 
 EXPOSE 8080
 
