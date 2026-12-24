@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import { Vector3 } from "three";
 
 import type {
   GeographicCoordinates,
@@ -63,10 +63,10 @@ export function generateGreatCirclePath(
 
 function toUnitVector(
   coordinates: GeographicCoordinates,
-): THREE.Vector3 {
+): Vector3 {
   const point = geographicToGlobeCoordinates(coordinates);
 
-  return new THREE.Vector3(
+  return new Vector3(
     point.x,
     point.y,
     point.z,
@@ -74,11 +74,11 @@ function toUnitVector(
 }
 
 function slerp(
-  start: THREE.Vector3,
-  end: THREE.Vector3,
+  start: Vector3,
+  end: Vector3,
   angle: number,
   fraction: number,
-): THREE.Vector3 {
+): Vector3 {
   const sinAngle = Math.sin(angle);
 
   const startWeight =
@@ -87,7 +87,7 @@ function slerp(
   const endWeight =
     Math.sin(fraction * angle) / sinAngle;
 
-  return new THREE.Vector3()
+  return new Vector3()
     .addScaledVector(start, startWeight)
     .addScaledVector(end, endWeight)
     .normalize();
