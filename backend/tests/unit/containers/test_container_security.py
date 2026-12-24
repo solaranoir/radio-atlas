@@ -108,7 +108,7 @@ def test_container_security_workflow_scans_both_images_with_trivy() -> None:
     wf = (REPO_ROOT / ".github" / "workflows" / "container-security.yml").read_text(
         encoding="utf-8"
     )
-    assert "aquasecurity/trivy-action@0.30.0" in wf
+    assert "aquasecurity/trivy-action@v0.36.0" in wf
     assert "radio-atlas-backend:scan" in wf
     assert "radio-atlas-frontend:scan" in wf
     assert "scripts.check_container_scan" in wf

@@ -4,7 +4,7 @@
 
 ## Automated Scanning Pipeline
 
-`.github/workflows/container-security.yml` builds both production `runtime` images (`backend/Dockerfile` and `frontend/Dockerfile`) and scans them with **Trivy** (`aquasecurity/trivy-action@0.30.0`) on:
+`.github/workflows/container-security.yml` builds both production `runtime` images (`backend/Dockerfile` and `frontend/Dockerfile`) and scans them with **Trivy** (`aquasecurity/trivy-action@v0.36.0`) on:
 - Every PR and push to `main` touching Dockerfiles, Nginx configs, dependency manifests, or the scan policy.
 - A weekly scheduled scan every Monday at `07:45 UTC`.
 - Manual `workflow_dispatch`.
