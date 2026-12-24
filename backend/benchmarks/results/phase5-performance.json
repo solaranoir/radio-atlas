@@ -1,0 +1,113 @@
+{
+  "generated_at": "2026-12-24T06:39:09.507338+00:00",
+  "api_response_cache": {
+    "simulated_db_ms": 20.0,
+    "total_requests": 60,
+    "before_uncached": {
+      "latency_ms": {
+        "count": 60,
+        "min_ms": 34.007,
+        "p50_ms": 35.158,
+        "p95_ms": 36.807,
+        "p99_ms": 146.032,
+        "max_ms": 146.032,
+        "mean_ms": 38.454
+      },
+      "db_queries": 60
+    },
+    "after_cached": {
+      "latency_ms": {
+        "count": 60,
+        "min_ms": 9.434,
+        "p50_ms": 10.647,
+        "p95_ms": 35.185,
+        "p99_ms": 94.994,
+        "max_ms": 94.994,
+        "mean_ms": 14.32
+      },
+      "db_queries": 6,
+      "cache_hits": 54,
+      "hit_rate": 0.9
+    },
+    "p50_speedup": 3.3,
+    "db_query_reduction_pct": 90.0
+  },
+  "session_factory": {
+    "iterations": 500,
+    "before_uncached_ms": {
+      "count": 500,
+      "min_ms": 0.138,
+      "p50_ms": 0.161,
+      "p95_ms": 0.34,
+      "p99_ms": 0.57,
+      "max_ms": 0.841,
+      "mean_ms": 0.195
+    },
+    "after_cached_ms": {
+      "count": 500,
+      "min_ms": 0.015,
+      "p50_ms": 0.016,
+      "p95_ms": 0.033,
+      "p99_ms": 0.241,
+      "max_ms": 0.506,
+      "mean_ms": 0.021
+    },
+    "mean_speedup": 9.29
+  },
+  "noaa_polling": {
+    "simulated_feed_rtt_ms": 40.0,
+    "feeds_count": 6,
+    "before_sequential_ms": 253.06,
+    "after_concurrent_cold_ms": 51.63,
+    "after_concurrent_304_ms": 51.29,
+    "concurrent_speedup": 4.9,
+    "cold_payload_bytes": 598,
+    "warm_304_payload_bytes": 0,
+    "warm_304_responses": 6
+  },
+  "forecast_concurrency": {
+    "band_count": 6,
+    "simulated_load_ms": 25.0,
+    "before_serial_ms": 197.58,
+    "after_concurrent_ms": 97.11,
+    "speedup": 2.03
+  },
+  "settled_story_cache": {
+    "simulated_db_ms": 10.0,
+    "repeat_reads": 20,
+    "before_uncached": {
+      "latency_ms": {
+        "count": 20,
+        "min_ms": 10.315,
+        "p50_ms": 10.4,
+        "p95_ms": 10.502,
+        "p99_ms": 10.54,
+        "max_ms": 10.54,
+        "mean_ms": 10.406
+      },
+      "repository_reads": 21
+    },
+    "after_lru_cached": {
+      "latency_ms": {
+        "count": 20,
+        "min_ms": 0.03,
+        "p50_ms": 0.033,
+        "p95_ms": 0.139,
+        "p99_ms": 0.156,
+        "max_ms": 0.156,
+        "mean_ms": 0.047
+      },
+      "repository_reads": 1
+    },
+    "p50_speedup": 315.15
+  },
+  "live_rollups_and_schema": {
+    "spot_count": 5000,
+    "unique_keys": 5000,
+    "dedup_ms": 2.38,
+    "dedup_spots_per_sec": 2104339.0,
+    "live_rollup_ms": 36.63,
+    "live_rollup_us_per_spot": 7.33,
+    "redundant_index_count": 0
+  }
+}
