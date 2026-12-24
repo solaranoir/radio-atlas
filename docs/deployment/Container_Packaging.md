@@ -35,3 +35,18 @@ docker build \
   --tag radio-atlas-frontend:local \
   frontend
 ```
+
+## Image Size & Build Performance Optimizations (Story 4.2)
+
+- **BuildKit cache mounts** (`# syntax=docker/dockerfile:1.7`):
+  - Backend uses `--mount=type=cache,target=/root/.cache/pip` so wheel downloads survive across rebuilds without bloating layers.
+  - Frontend uses `--mount=type=cache,target=/root/.npm` with `npm ci --prefer-offline --no-audit --no-fund` and selective source `COPY` (`public/`, `src/`, configs) so doc/test edits never bust Vite compilation layers.
+- **Layer & bloat reduction**:
+  - Backend's `prod-venv` intermediate stage uninstalls `pip`/`setuptools`/`wheel` and deletes `__pycache__`/`*.pyc` before copying into `runtime`.
+  - Backend's `runtime` stage uses `COPY --chown=appuser:appuser` and `COPY --chmod=0755` instead of a trailing `RUN chown -R`, avoiding duplicate filesystem layers.
+  - Tightened `backend/.dockerignore` and `frontend/.dockerignore` exclude tests, docs, benchmarks, and coverage reports from build contexts.
+- **CI layer caching**: `.github/workflows/deploy.yml` uses `docker/setup-buildx-action@v3` + `docker/build-push-action@v6` with scoped GitHub Actions caches (`type=gha,scope=backend` and `type=gha,scope=frontend`).
+- **Size budgets & benchmarking**:
+  - Budgets: Backend `runtime` `<= 400 MB`, Frontend `runtime` `<= 80 MB`.
+  - Run `cd backend && python -m scripts.benchmark_docker_images --measure-cold` locally (or in CI) to measure cold/warm build times, layer counts, and sizes against these budgets.
+

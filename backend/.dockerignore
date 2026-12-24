@@ -6,8 +6,16 @@ __pycache__/
 .venv/
 .git/
 .coverage
+coverage.xml
 htmlcov/
+pip-audit-report.json
+smoke-report.json
 dist/
 build/
 *.egg-info/
 .env
+.env.*
+tests/
+docs/
+benchmarks/
+**/*.md
