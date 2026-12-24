@@ -322,10 +322,6 @@ class SolarCondition(Base):
             "observed_at",
         ),
         Index(
-            "ix_solar_conditions_observation_type",
-            "observation_type",
-        ),
-        Index(
             "ix_solar_conditions_type_observed_at",
             "observation_type",
             "observed_at",
@@ -399,10 +395,6 @@ class AnalyticsBandHourly(Base):
             "band",
             "mode",
             name="uq_analytics_band_hourly_bucket_band_mode",
-        ),
-        Index(
-            "ix_analytics_band_hourly_bucket_start",
-            "bucket_start",
         ),
         Index(
             "ix_analytics_band_hourly_band_mode_bucket",
@@ -481,10 +473,6 @@ class AnalyticsBandDaily(Base):
             name="uq_analytics_band_daily_bucket_band_mode",
         ),
         Index(
-            "ix_analytics_band_daily_bucket_start",
-            "bucket_start",
-        ),
-        Index(
             "ix_analytics_band_daily_band_mode_bucket",
             "band",
             "mode",
@@ -560,10 +548,6 @@ class AnalyticsStationHourly(Base):
             "callsign",
             "direction",
             name="uq_analytics_station_hourly_bucket_callsign_direction",
-        ),
-        Index(
-            "ix_analytics_station_hourly_bucket_start",
-            "bucket_start",
         ),
         Index(
             "ix_analytics_station_hourly_callsign_direction_bucket",
@@ -645,10 +629,6 @@ class AnalyticsStationDaily(Base):
             "callsign",
             "direction",
             name="uq_analytics_station_daily_bucket_callsign_direction",
-        ),
-        Index(
-            "ix_analytics_station_daily_bucket_start",
-            "bucket_start",
         ),
         Index(
             "ix_analytics_station_daily_callsign_direction_bucket",

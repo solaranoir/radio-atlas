@@ -107,6 +107,14 @@ class Settings(BaseSettings):
     # Cancel any database statement that runs longer than this (0 disables).
     # Set on the API only: worker rollups legitimately run for many minutes.
     radio_atlas_db_statement_timeout_seconds: int = Field(default=0, ge=0)
+    # Connection pool sizing tuned for Render's 0.1c-256mb Postgres (Story 5.2).
+    radio_atlas_db_pool_size: int = Field(default=5, ge=1, le=50)
+    radio_atlas_db_max_overflow: int = Field(default=5, ge=0, le=50)
+    radio_atlas_db_pool_timeout_seconds: int = Field(default=30, ge=1, le=300)
+    radio_atlas_db_pool_recycle_seconds: int = Field(default=1800, ge=60)
+    radio_atlas_db_pool_pre_ping: bool = True
+    # Log structured slow_query warnings for SQL statements over this duration (0 disables).
+    radio_atlas_db_slow_query_ms: int = Field(default=500, ge=0)
 
     @field_validator("radio_atlas_spot_storage_limit_gb")
     @classmethod
