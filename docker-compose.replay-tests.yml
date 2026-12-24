@@ -16,6 +16,7 @@ services:
   tests:
     build:
       context: ./backend
+      target: dev
     environment:
       RADIO_ATLAS_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/radio_atlas_replay_test
       RADIO_ATLAS_ENV: test
