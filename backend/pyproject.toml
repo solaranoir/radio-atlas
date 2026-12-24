@@ -25,6 +25,8 @@ dependencies = [
     "anthropic>=1,<2",
     "asyncpg",
     "sqlalchemy==2.0.52",
+    # Immutable P1 Sentinel portable core (v0.2.0a1, commit 9cfd4835).
+    "ionosphere-sentinel @ https://github.com/solaranoir/ionosphere-sentinel/archive/9cfd4835dd81a3c74fa14190455ed8ecae51c4ca.tar.gz#sha256=8269ac4987969db612d60e0525127e3754e689245f9776700310a6138be44147",
 ]
 
 [project.optional-dependencies]
@@ -34,12 +36,6 @@ dev = [
     "pytest-asyncio",
     "pytest-cov",
     "ruff",
-]
-# Immutable P1 Sentinel development pin (SEN-005-C / #250).
-# Kept separate from [project].dependencies and [dev] (installed by backend/Dockerfile)
-# so production images and runtime behavior remain unchanged until P2.
-sentinel-dev = [
-    "ionosphere-sentinel @ https://github.com/solaranoir/ionosphere-sentinel/archive/9cfd4835dd81a3c74fa14190455ed8ecae51c4ca.tar.gz#sha256=8269ac4987969db612d60e0525127e3754e689245f9776700310a6138be44147",
 ]
 
 [tool.hatch.metadata]
@@ -79,6 +75,10 @@ show_error_codes = true
 pretty = true
 files = ["app", "tests", "benchmarks"]
 plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = ["sentinel", "sentinel.*"]
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 minversion = "8.0"

@@ -32,6 +32,10 @@ class Settings(BaseSettings):
     # need no raw-spot rollup (issue #110). Off: every hour is rolled up from
     # raw spots, as before.
     radio_atlas_live_rollups_enabled: bool = True
+    # Sentinel pipeline health collection (P2, ATLAS-101..103). Off by default
+    # until staging verification completes.
+    radio_atlas_sentinel_collection_enabled: bool = False
+    radio_atlas_sentinel_event_retention_days: int = Field(default=30, ge=1)
     # Model provider for AI features (Phase 4). "mock" costs nothing and is
     # the default everywhere; real providers are opt-in (ADR-011).
     radio_atlas_ai_provider: Literal["mock", "anthropic"] = "mock"
