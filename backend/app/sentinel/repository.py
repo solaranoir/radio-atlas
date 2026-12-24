@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any, cast
+from typing import cast
 
 from sentinel import (
     Availability,
@@ -18,7 +18,7 @@ from sentinel import (
     Integrity,
     ensure_utc,
 )
-from sqlalchemy import CursorResult, case, delete, desc, func, select
+from sqlalchemy import case, delete, desc, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -166,6 +166,7 @@ class SentinelHealthRepository:
         existing_current = session.get(
             SentinelHealthCurrentRecord,
             (health.instrument_id, stage_str),
+            populate_existing=True,
         )
 
         prev_sig = (
@@ -264,9 +265,8 @@ class SentinelHealthRepository:
                 "updated_at": insert_stmt.excluded.updated_at,
             },
             where=SentinelHealthCurrentRecord.checked_at <= insert_stmt.excluded.checked_at,
-        )
-        result = cast(CursorResult[Any], session.execute(upsert_stmt))
-        return int(result.rowcount or 0) > 0
+        ).returning(SentinelHealthCurrentRecord.instrument_id)
+        return session.scalar(upsert_stmt) is not None
 
     def _insert_event(
         self,
@@ -300,9 +300,9 @@ class SentinelHealthRepository:
                 last_seen_at=health.checked_at,
             )
             .on_conflict_do_nothing(index_elements=["event_key"])
+            .returning(SentinelHealthEventRecord.id)
         )
-        result = cast(CursorResult[Any], session.execute(stmt))
-        return int(result.rowcount or 0) > 0
+        return session.scalar(stmt) is not None
 
     def _coalesce_latest_event(
         self,
@@ -430,9 +430,13 @@ class SentinelHealthRepository:
         source: str | None = None,
     ) -> list[InstrumentHealth]:
         """Return latest persisted health snapshots ordered deterministically."""
-        stmt = select(SentinelHealthCurrentRecord).order_by(
-            SentinelHealthCurrentRecord.instrument_id,
-            SentinelHealthCurrentRecord.stage,
+        stmt = (
+            select(SentinelHealthCurrentRecord)
+            .execution_options(populate_existing=True)
+            .order_by(
+                SentinelHealthCurrentRecord.instrument_id,
+                SentinelHealthCurrentRecord.stage,
+            )
         )
         if source is not None:
             stmt = stmt.where(SentinelHealthCurrentRecord.source == source)
@@ -483,6 +487,7 @@ class SentinelHealthRepository:
         """Return hourly aggregate rows for an instrument within half-open ``[start, end)``."""
         stmt = (
             select(SentinelHealthHourlyRecord)
+            .execution_options(populate_existing=True)
             .where(SentinelHealthHourlyRecord.instrument_id == instrument_id)
             .order_by(SentinelHealthHourlyRecord.bucket_start, SentinelHealthHourlyRecord.stage)
         )
@@ -502,8 +507,9 @@ class SentinelHealthRepository:
     def prune_events(self, session: Session, *, older_than: datetime) -> int:
         """Delete transition events whose ``last_seen_at`` is strictly earlier than cutoff."""
         cutoff = ensure_utc(older_than, field_name="older_than")
-        stmt = delete(SentinelHealthEventRecord).where(
-            SentinelHealthEventRecord.last_seen_at < cutoff
+        stmt = (
+            delete(SentinelHealthEventRecord)
+            .where(SentinelHealthEventRecord.last_seen_at < cutoff)
+            .returning(SentinelHealthEventRecord.id)
         )
-        result = cast(CursorResult[Any], session.execute(stmt))
-        return int(result.rowcount or 0)
+        return len(session.scalars(stmt).all())
