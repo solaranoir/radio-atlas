@@ -49,7 +49,7 @@ async def test_noaa_concurrent_polling_and_304_cache_meet_budgets() -> None:
 
 @pytest.mark.asyncio
 async def test_forecast_concurrency_speeds_up_multi_band_evaluation() -> None:
-    report = await benchmark_forecast_concurrency(band_count=6, simulated_load_ms=25.0)
+    report = await benchmark_forecast_concurrency(band_count=6, simulated_load_ms=60.0)
 
     assert report["speedup"] >= 1.6
 

@@ -102,3 +102,22 @@ markers = [
     "live: calls live external services (NOAA, PSK Reporter); skipped unless RADIO_ATLAS_LIVE_TESTS=1",
 ]
 asyncio_mode = "auto"
+
+[tool.coverage.run]
+source = ["app"]
+omit = [
+    "tests/*",
+    "migrations/*",
+    "scripts/*",
+]
+
+[tool.coverage.report]
+precision = 1
+show_missing = true
+skip_covered = true
+exclude_lines = [
+    "pragma: no cover",
+    "if TYPE_CHECKING:",
+    "if __name__ == .__main__.:",
+    "\\.\\.\\.",
+]
