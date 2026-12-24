@@ -1,4 +1,4 @@
-import { useMemo, useRef } from "react";
+import { useDeferredValue, useMemo, useRef } from "react";
 import { GlobeAnomalyOverlay } from "../../anomalies/GlobeAnomalyOverlay";
 import { useGlobeAnomalies } from "../../anomalies/useGlobeAnomalies";
 import { globeSource } from "../../replay/globeSource";
@@ -146,9 +146,11 @@ export function GlobeRenderer() {
 
     const anomalies = globeAnomalies.markers;
 
+    const deferredObservations = useDeferredValue(filteredObservations);
+
     const observationVisualization = useMemo(
-        () => adaptObservationsForVisualization(filteredObservations),
-        [filteredObservations],
+        () => adaptObservationsForVisualization(deferredObservations),
+        [deferredObservations],
     );
 
     const {

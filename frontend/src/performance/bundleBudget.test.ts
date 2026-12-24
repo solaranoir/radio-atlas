@@ -5,7 +5,7 @@ import { evaluatePerformanceBudget } from "./profiler";
 describe("bundle size budgets (Story 6.2)", () => {
     it("defines tight, positive production budgets in perf-budgets.json", () => {
         expect(perfBudgets.maxEntryJsGzipKb).toBeGreaterThan(0);
-        expect(perfBudgets.maxEntryJsGzipKb).toBeLessThanOrEqual(50);
+        expect(perfBudgets.maxEntryJsGzipKb).toBeLessThanOrEqual(15);
         expect(perfBudgets.maxTotalJsGzipKb).toBeLessThanOrEqual(250);
         expect(perfBudgets.maxThreeVendorGzipKb).toBeLessThanOrEqual(150);
         expect(perfBudgets.maxReactVendorGzipKb).toBeLessThanOrEqual(70);
@@ -19,7 +19,7 @@ describe("bundle size budgets (Story 6.2)", () => {
         const passing = evaluatePerformanceBudget([
             {
                 metric: "entry_js_gzip_kb",
-                actual: 40.08,
+                actual: 3.41,
                 budget: perfBudgets.maxEntryJsGzipKb,
                 unit: "kB",
             },

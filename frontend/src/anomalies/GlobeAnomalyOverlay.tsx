@@ -1,8 +1,13 @@
-import { useRef, useState, type CSSProperties } from "react";
+import { lazy, Suspense, useRef, useState, type CSSProperties } from "react";
 import type { DetectedAnomaly } from "../api/anomalies";
-import { StoryPanel } from "../stories/StoryPanel";
 import { AnomalyPopover } from "./AnomalyPopover";
 import { countLabel, dimensionLabel, severityStyle } from "./presentation";
+
+const StoryPanel = lazy(() =>
+    import("../stories/StoryPanel").then((module) => ({
+        default: module.StoryPanel,
+    })),
+);
 
 /** Chips shown before the rest are folded into "N more". */
 export const OVERLAY_CHIP_LIMIT = 5;
@@ -66,7 +71,11 @@ export function GlobeAnomalyOverlay({ anomalies, heading, error, unplaced }: Glo
                 {hidden > 0 && <li><button type="button" className="anomaly-chip" aria-haspopup="dialog" onClick={(event) => show(event.currentTarget, anomalies.map((a) => a.id), countLabel(anomalies.length))}>{hidden} more</button></li>}
             </ul>
             {open && selected.length > 0 && <AnomalyPopover anomalies={selected} heading={open.title} onClose={close} onExplain={explain} />}
-            {story && <StoryPanel storyKey={story.id} request={{ anomaly_id: story.id }} title={dimensionLabel(story)} onClose={closeStory} />}
+            {story && (
+                <Suspense fallback={<p className="globe-anomalies__summary" role="status">Loading explanation…</p>}>
+                    <StoryPanel storyKey={story.id} request={{ anomaly_id: story.id }} title={dimensionLabel(story)} onClose={closeStory} />
+                </Suspense>
+            )}
         </section>
     );
 }

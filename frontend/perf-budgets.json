@@ -1,5 +1,5 @@
 {
-  "maxEntryJsGzipKb": 50,
+  "maxEntryJsGzipKb": 15,
   "maxTotalJsGzipKb": 250,
   "maxThreeVendorGzipKb": 150,
   "maxReactVendorGzipKb": 70,

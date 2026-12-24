@@ -1,15 +1,59 @@
-import { useAppView } from "./appView";
-import { ForecastsView } from "./forecasts/ForecastsView";
-import { GlobeRenderer } from "./globe/components/GlobeRenderer";
-import { StatisticsDashboard } from "./statistics/StatisticsDashboard";
+import { lazy, Suspense } from "react";
+import { AppNav } from "./AppNav";
+import { useAppView, type AppView } from "./appView";
+
+const GlobeRenderer = lazy(() =>
+    import("./globe/components/GlobeRenderer").then((module) => ({
+        default: module.GlobeRenderer,
+    })),
+);
+
+const StatisticsDashboard = lazy(() =>
+    import("./statistics/StatisticsDashboard").then((module) => ({
+        default: module.StatisticsDashboard,
+    })),
+);
+
+const ForecastsView = lazy(() =>
+    import("./forecasts/ForecastsView").then((module) => ({
+        default: module.ForecastsView,
+    })),
+);
+
+const VIEW_LABEL: Record<AppView, string> = {
+    globe: "globe",
+    statistics: "statistics dashboard",
+    forecasts: "forecasts",
+};
+
+function ViewLoadingFallback({ view }: { view: AppView }) {
+    return (
+        <main className="app-loading">
+            <header className="radio-atlas__header">
+                <div className="app-brand">
+                    <div className="app-brand__title">SolaraSphere</div>
+                    <div className="app-brand__subtitle">Radio Atlas</div>
+                </div>
+                <AppNav current={view} />
+            </header>
+            <p className="app-loading__message" role="status">
+                Loading {VIEW_LABEL[view]}…
+            </p>
+        </main>
+    );
+}
 
 function App() {
     const view = useAppView();
-    if (view === "statistics")
-        return <StatisticsDashboard />;
-    if (view === "forecasts")
-        return <ForecastsView />;
-    return <GlobeRenderer />;
+    return (
+        <Suspense fallback={<ViewLoadingFallback view={view} />}>
+            {view === "statistics"
+                ? <StatisticsDashboard />
+                : view === "forecasts"
+                    ? <ForecastsView />
+                    : <GlobeRenderer />}
+        </Suspense>
+    );
 }
 
 export default App;
