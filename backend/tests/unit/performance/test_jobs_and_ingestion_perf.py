@@ -292,7 +292,7 @@ async def test_forecast_route_runs_multiple_targets_concurrently_with_bounded_li
     ]
     active_loads = 0
     max_active_loads = 0
-    delay_seconds = 0.03
+    delay_seconds = 0.08
 
     def slow_history(
         target: BandTarget | StationTarget, start: datetime, through: datetime
