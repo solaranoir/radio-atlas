@@ -36,6 +36,10 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
+    # starlette.testclient (FastAPI's TestClient) uses httpx2 and warns when it
+    # falls back to httpx. Listed here so tests don't rely on another package
+    # (anthropic, today) happening to install it (#103).
+    "httpx2",
     "mypy",
     "pytest",
     "pytest-asyncio",
@@ -102,6 +106,13 @@ markers = [
     "live: calls live external services (NOAA, PSK Reporter); skipped unless RADIO_ATLAS_LIVE_TESTS=1",
 ]
 asyncio_mode = "auto"
+# Each test gets its own event loop for async fixtures: pytest-asyncio's
+# default, set explicitly because leaving it unset is deprecated (#103).
+asyncio_default_fixture_loop_scope = "function"
+# Fail on the TestClient's httpx fallback rather than let it return unnoticed.
+filterwarnings = [
+    "error:Using `httpx` with `starlette.testclient` is deprecated:UserWarning",
+]
 
 [tool.coverage.run]
 source = ["app"]
