@@ -10,12 +10,17 @@ from app.ai.guard.usage import Usage, UsageRecorder
 from app.config import get_settings
 from app.logging.context import log_context
 from app.logging.logger import get_logger
-from app.observability.metrics import HTTP_REQUESTS_IN_FLIGHT, record_http_request
+from app.observability.metrics import (
+    HTTP_REQUESTS_IN_FLIGHT,
+    record_cache_operation,
+    record_http_request,
+)
 from app.observability.tracing import (
     extract_trace_context,
     inject_trace_headers,
     start_span,
 )
+from app.performance.caching.manager import CachedResponse, ResponseCacheManager
 from app.replay.monitoring import replay_monitor
 
 logger = get_logger(__name__)
@@ -29,6 +34,80 @@ def _route_template(request: Request) -> str:
     route = request.scope.get("route")
     path = getattr(route, "path", None)
     return path if isinstance(path, str) else "unmatched"
+
+
+async def response_cache_middleware(
+    request: Request,
+    call_next: Callable[[Request], Awaitable[Response]],
+) -> Response:
+    """Serve and populate cached HTTP 200 GET responses for configured read-heavy routes."""
+
+    if request.method.upper() != "GET":
+        return await call_next(request)
+
+    cache: ResponseCacheManager | None = getattr(request.app.state, "response_cache", None)
+    if cache is None:
+        return await call_next(request)
+
+    policy = cache.policy_for(request.url.path)
+    if policy is None:
+        return await call_next(request)
+
+    cache_control = request.headers.get("Cache-Control", "").lower()
+    if "no-cache" in cache_control or "no-store" in cache_control:
+        record_cache_operation(policy.namespace, "bypass")
+        response = await call_next(request)
+        response.headers["X-Cache"] = "BYPASS"
+        return response
+
+    query_items = request.query_params.multi_items()
+    hit = cache.get(policy=policy, path=request.url.path, query_items=query_items)
+    if hit is not None:
+        return Response(
+            content=hit.body,
+            status_code=hit.status_code,
+            media_type=hit.media_type,
+            headers={
+                "X-Cache": "HIT",
+                "Cache-Control": f"public, max-age={policy.ttl_seconds}",
+            },
+        )
+
+    response = await call_next(request)
+    if response.status_code != 200:
+        response.headers["X-Cache"] = "MISS"
+        return response
+
+    body_iterator = getattr(response, "body_iterator", None)
+    if body_iterator is not None:
+        chunks: list[bytes] = []
+        async for chunk in body_iterator:
+            chunks.append(chunk if isinstance(chunk, bytes) else bytes(chunk))
+        body = b"".join(chunks)
+    else:
+        body = bytes(getattr(response, "body", b""))
+
+    media_type = response.media_type or "application/json"
+    cache.put(
+        policy=policy,
+        path=request.url.path,
+        query_items=query_items,
+        response=CachedResponse(
+            status_code=response.status_code,
+            media_type=media_type,
+            body=body,
+        ),
+    )
+
+    headers = {k: v for k, v in response.headers.items() if k.lower() != "content-length"}
+    headers["X-Cache"] = "MISS"
+    headers.setdefault("Cache-Control", f"public, max-age={policy.ttl_seconds}")
+    return Response(
+        content=body,
+        status_code=response.status_code,
+        headers=headers,
+        media_type=media_type,
+    )
 
 
 async def tracing_middleware(

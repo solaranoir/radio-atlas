@@ -60,5 +60,18 @@ services:
         condition: service_healthy
     command: ["/code/scripts/start-api.sh"]
 
+  redis:
+    image: redis:7.4-alpine
+    profiles: ["cache"]
+    restart: unless-stopped
+    command: ["redis-server", "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru"]
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
 volumes:
   postgres_data:

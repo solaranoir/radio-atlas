@@ -115,6 +115,13 @@ class Settings(BaseSettings):
     radio_atlas_db_pool_pre_ping: bool = True
     # Log structured slow_query warnings for SQL statements over this duration (0 disables).
     radio_atlas_db_slow_query_ms: int = Field(default=500, ge=0)
+    # Phase 5 Story 5.3 response caching (memory LRU+TTL by default; opt-in Redis via URL).
+    radio_atlas_response_cache_enabled: bool = True
+    radio_atlas_response_cache_max_entries: int = Field(default=1024, ge=16)
+    radio_atlas_redis_url: str = ""
+    radio_atlas_cache_ttl_statistics_seconds: int = Field(default=300, ge=1)
+    radio_atlas_cache_ttl_solar_seconds: int = Field(default=60, ge=1)
+    radio_atlas_cache_ttl_timeline_seconds: int = Field(default=120, ge=1)
 
     @field_validator("radio_atlas_spot_storage_limit_gb")
     @classmethod

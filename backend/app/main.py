@@ -26,6 +26,7 @@ from app.api.middleware import (
     metrics_middleware,
     replay_metrics_middleware,
     request_id_middleware,
+    response_cache_middleware,
     tracing_middleware,
 )
 from app.api.router import api_router
@@ -35,6 +36,7 @@ from app.config import get_settings
 from app.ingestion.runtime import run_ingestion_runtime
 from app.logging.logger import configure_logging
 from app.observability.tracing import configure_tracing
+from app.performance.caching.manager import build_response_cache
 
 
 @asynccontextmanager
@@ -94,11 +96,13 @@ def create_app() -> FastAPI:
         ),
         lifespan=lifespan,
     )
+    app.state.response_cache = build_response_cache(settings)
 
     app.include_router(api_router)
     app.include_router(health_router)
     app.include_router(metrics_router)
 
+    app.middleware("http")(response_cache_middleware)
     app.middleware("http")(replay_metrics_middleware)
     app.middleware("http")(ai_usage_middleware)
     app.middleware("http")(metrics_middleware)

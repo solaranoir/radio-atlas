@@ -210,6 +210,24 @@ FRONTEND_RUM_EVENTS_TOTAL = Counter(
     registry=METRICS_REGISTRY,
 )
 
+# --- Response caching metrics (Phase 5 Story 5.3) ----------------------------
+
+CACHE_OPERATIONS_TOTAL = Counter(
+    "radio_atlas_cache_operations_total",
+    "Total response cache lookups and invalidations by namespace and outcome.",
+    labelnames=("namespace", "outcome"),
+    registry=METRICS_REGISTRY,
+)
+
+
+def record_cache_operation(
+    namespace: str,
+    outcome: Literal["hit", "miss", "bypass", "invalidate", "error"],
+) -> None:
+    """Record a cache lookup, invalidation, or backend error outcome."""
+
+    CACHE_OPERATIONS_TOTAL.labels(namespace=namespace, outcome=outcome).inc()
+
 
 def status_class_for(status_code: int) -> str:
     """Group HTTP status codes into low-cardinality classes (2xx, 4xx, 5xx)."""
