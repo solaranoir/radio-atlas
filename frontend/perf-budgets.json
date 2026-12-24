@@ -1,0 +1,10 @@
+{
+  "maxEntryJsGzipKb": 50,
+  "maxTotalJsGzipKb": 250,
+  "maxThreeVendorGzipKb": 150,
+  "maxReactVendorGzipKb": 70,
+  "maxCssGzipKb": 10,
+  "maxEarthTextureRawKb": 300,
+  "maxTotalDistRawKb": 1350,
+  "maxTotalDistGzipKb": 500
+}

@@ -15,7 +15,8 @@
     "test:visual:update": "playwright test tests/visual --update-snapshots",
     "test:e2e": "playwright test tests/e2e",
     "test:e2e:debug": "playwright test tests/e2e --debug",
-    "perf:bundle": "node scripts/analyze-bundle.mjs"
+    "perf:bundle": "node scripts/analyze-bundle.mjs",
+    "perf:check": "node scripts/analyze-bundle.mjs --check"
   },
   "dependencies": {
     "react": "^19.2.8",

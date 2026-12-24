@@ -1,13 +1,13 @@
-import * as THREE from "three";
+import { Raycaster } from "three";
 
 export interface PointerCoordinates {
   x: number;
   y: number;
 }
 
-export function createRaycaster(): THREE.Raycaster {
+export function createRaycaster(): Raycaster {
   const raycaster =
-    new THREE.Raycaster();
+    new Raycaster();
 
   raycaster.params.Line.threshold =
     0.02;

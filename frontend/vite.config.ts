@@ -3,6 +3,29 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
     plugins: [react()],
+    build: {
+        target: "es2022",
+        cssCodeSplit: true,
+        chunkSizeWarningLimit: 560,
+        rolldownOptions: {
+            output: {
+                codeSplitting: {
+                    groups: [
+                        {
+                            name: "three-vendor",
+                            test: /node_modules[\\/]three[\\/]/,
+                            priority: 20,
+                        },
+                        {
+                            name: "react-vendor",
+                            test: /node_modules[\\/](react|react-dom|scheduler|zustand)[\\/]/,
+                            priority: 15,
+                        },
+                    ],
+                },
+            },
+        },
+    },
     test: {
         exclude: [
             "**/node_modules/**",

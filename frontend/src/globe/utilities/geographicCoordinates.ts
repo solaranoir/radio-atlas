@@ -1,4 +1,4 @@
-import * as THREE from "three";
+const DEG_TO_RAD = Math.PI / 180;
 
 export interface GeographicCoordinates {
   latitude: number;
@@ -15,13 +15,9 @@ export function geographicToGlobeCoordinates(
   coordinates: GeographicCoordinates,
   radius = 1,
 ): GlobeCoordinates {
-  const latitudeRadians = THREE.MathUtils.degToRad(
-    coordinates.latitude,
-  );
+  const latitudeRadians = coordinates.latitude * DEG_TO_RAD;
 
-  const longitudeRadians = THREE.MathUtils.degToRad(
-    coordinates.longitude,
-  );
+  const longitudeRadians = coordinates.longitude * DEG_TO_RAD;
 
   const cosLatitude = Math.cos(latitudeRadians);
 
