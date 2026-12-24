@@ -14,6 +14,7 @@ from app.ingestion.retention import run_retention_runtime
 from app.ingestion.runtime import run_ingestion_runtime
 from app.logging.logger import configure_logging, get_logger
 from app.observability.metrics import METRICS_REGISTRY
+from app.observability.tracing import configure_tracing
 from app.replay.session.expiry import run_replay_cleanup_runtime
 from app.sentinel.recorder import BoundedSentinelRecorder
 
@@ -102,13 +103,21 @@ async def run_worker() -> None:
 
 
 def configure_worker_logging() -> None:
-    """Configure standardized JSON logging for the ingestion worker."""
+    """Configure standardized JSON logging and tracing for the ingestion worker."""
 
     settings = get_settings()
+    service_name = settings.radio_atlas_service_name or "radio-atlas-ingestion"
     configure_logging(
         level=settings.radio_atlas_log_level,
-        service=settings.radio_atlas_service_name or "radio-atlas-ingestion",
+        service=service_name,
         env=settings.radio_atlas_env,
+    )
+    configure_tracing(
+        service=service_name,
+        env=settings.radio_atlas_env,
+        enabled=settings.radio_atlas_tracing_enabled,
+        otlp_endpoint=settings.otel_exporter_otlp_endpoint or None,
+        sample_rate=settings.radio_atlas_tracing_sample_rate,
     )
 
 

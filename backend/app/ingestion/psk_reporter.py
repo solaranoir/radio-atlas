@@ -13,6 +13,7 @@ from app.ingestion.persistence import persist_spot_batch
 from app.ingestion.storage_guard import SpotStorageGuard
 from app.logging.logger import get_logger
 from app.observability.metrics import record_ingestion_batch, set_storage_guard_paused
+from app.observability.tracing import start_span
 from app.observations.deduplication import observation_key
 from app.observations.normalizer import normalize_observation
 from app.providers.psk_reporter import PSKReporterProvider
@@ -65,48 +66,86 @@ async def run_psk_reporter_ingestion(
             return
         started = perf_counter()
         batch_len = len(batch)
-        # Shield and join the write on cancellation before closing or reusing its session.
-        write = asyncio.create_task(asyncio.to_thread(write_batch, list(batch)))
-        try:
-            stored = await asyncio.shield(write)
-        except asyncio.CancelledError:
-            await write
-            batch.clear()
-            raise
-        except Exception as exc:
-            elapsed = perf_counter() - started
-            batch.clear()
-            record_ingestion_batch(
-                provider="psk_reporter",
-                outcome="failed",
-                record_count=batch_len,
-                duration_seconds=elapsed,
-            )
-            if sentinel_recorder is not None:
-                duration_ms = round(elapsed * 1000, 2)
-                sentinel_recorder.emit(
-                    map_psk_commit(
-                        committed=False,
-                        last_observation_at=last_observation_at,
-                        batch_size=batch_len,
-                        latency_ms=duration_ms,
-                        error=exc,
-                    )
+        with start_span(
+            "ingestion.psk_reporter.flush",
+            tracer_name="radio_atlas.worker",
+            attributes={"ingestion.provider": "psk_reporter", "ingestion.batch_size": batch_len},
+        ) as span:
+            # Shield and join the write on cancellation before closing or reusing its session.
+            write = asyncio.create_task(asyncio.to_thread(write_batch, list(batch)))
+            try:
+                stored = await asyncio.shield(write)
+            except asyncio.CancelledError:
+                await write
+                batch.clear()
+                raise
+            except Exception as exc:
+                elapsed = perf_counter() - started
+                batch.clear()
+                record_ingestion_batch(
+                    provider="psk_reporter",
+                    outcome="failed",
+                    record_count=batch_len,
+                    duration_seconds=elapsed,
                 )
-            raise
-        elapsed = perf_counter() - started
-        duration_ms = round(elapsed * 1000, 2)
-        if not stored:
-            batch.clear()
-            set_storage_guard_paused(True)
+                if sentinel_recorder is not None:
+                    duration_ms = round(elapsed * 1000, 2)
+                    sentinel_recorder.emit(
+                        map_psk_commit(
+                            committed=False,
+                            last_observation_at=last_observation_at,
+                            batch_size=batch_len,
+                            latency_ms=duration_ms,
+                            error=exc,
+                        )
+                    )
+                raise
+            elapsed = perf_counter() - started
+            duration_ms = round(elapsed * 1000, 2)
+            if not stored:
+                batch.clear()
+                span.set_attribute("ingestion.outcome", "dropped_storage_guard")
+                set_storage_guard_paused(True)
+                record_ingestion_batch(
+                    provider="psk_reporter",
+                    outcome="dropped_storage_guard",
+                    record_count=batch_len,
+                    duration_seconds=elapsed,
+                )
+                if sentinel_recorder is not None:
+                    # Transport stayed healthy while storage guard actively dropped writes.
+                    sentinel_recorder.emit(
+                        map_psk_transport(
+                            connected=True,
+                            last_observation_at=last_observation_at,
+                        )
+                    )
+                    sentinel_recorder.emit(
+                        map_storage_guard(
+                            paused=True,
+                            database_gb=storage_guard.last_database_gb if storage_guard else None,
+                            limit_gb=storage_guard.limit_gb if storage_guard else None,
+                        )
+                    )
+                return
+            span.set_attribute("ingestion.outcome", "persisted")
+            set_storage_guard_paused(False)
             record_ingestion_batch(
                 provider="psk_reporter",
-                outcome="dropped_storage_guard",
+                outcome="persisted",
                 record_count=batch_len,
                 duration_seconds=elapsed,
             )
+            logger.info(
+                "PSK Reporter batch persisted",
+                extra={
+                    "record_count": batch_len,
+                    "duration_ms": duration_ms,
+                },
+            )
+            batch.clear()
+            psk_reporter_health.record_success()
             if sentinel_recorder is not None:
-                # Transport stayed healthy while storage guard actively dropped writes.
                 sentinel_recorder.emit(
                     map_psk_transport(
                         connected=True,
@@ -114,52 +153,21 @@ async def run_psk_reporter_ingestion(
                     )
                 )
                 sentinel_recorder.emit(
-                    map_storage_guard(
-                        paused=True,
-                        database_gb=storage_guard.last_database_gb if storage_guard else None,
-                        limit_gb=storage_guard.limit_gb if storage_guard else None,
+                    map_psk_commit(
+                        committed=True,
+                        last_observation_at=last_observation_at,
+                        batch_size=batch_len,
+                        latency_ms=duration_ms,
                     )
                 )
-            return
-        set_storage_guard_paused(False)
-        record_ingestion_batch(
-            provider="psk_reporter",
-            outcome="persisted",
-            record_count=batch_len,
-            duration_seconds=elapsed,
-        )
-        logger.info(
-            "PSK Reporter batch persisted",
-            extra={
-                "record_count": batch_len,
-                "duration_ms": duration_ms,
-            },
-        )
-        batch.clear()
-        psk_reporter_health.record_success()
-        if sentinel_recorder is not None:
-            sentinel_recorder.emit(
-                map_psk_transport(
-                    connected=True,
-                    last_observation_at=last_observation_at,
-                )
-            )
-            sentinel_recorder.emit(
-                map_psk_commit(
-                    committed=True,
-                    last_observation_at=last_observation_at,
-                    batch_size=batch_len,
-                    latency_ms=duration_ms,
-                )
-            )
-            if storage_guard is not None:
-                sentinel_recorder.emit(
-                    map_storage_guard(
-                        paused=False,
-                        database_gb=storage_guard.last_database_gb,
-                        limit_gb=storage_guard.limit_gb,
+                if storage_guard is not None:
+                    sentinel_recorder.emit(
+                        map_storage_guard(
+                            paused=False,
+                            database_gb=storage_guard.last_database_gb,
+                            limit_gb=storage_guard.limit_gb,
+                        )
                     )
-                )
 
     try:
         while True:
