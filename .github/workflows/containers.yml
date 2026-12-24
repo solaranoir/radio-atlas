@@ -1,0 +1,172 @@
+name: Container Build & Deployment Tests
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "backend/Dockerfile"
+      - "backend/.dockerignore"
+      - "backend/pyproject.toml"
+      - "backend/scripts/start-api.sh"
+      - "backend/scripts/verify_container_stack.py"
+      - "backend/scripts/benchmark_docker_images.py"
+      - "backend/app/deployment/container_verify.py"
+      - "frontend/Dockerfile"
+      - "frontend/.dockerignore"
+      - "frontend/nginx*.conf"
+      - "frontend/package*.json"
+      - "docker-compose.prod.yml"
+      - ".github/workflows/containers.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "backend/Dockerfile"
+      - "frontend/Dockerfile"
+      - "frontend/nginx*.conf"
+      - "docker-compose.prod.yml"
+      - ".github/workflows/containers.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: containers-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  container-e2e:
+    name: Build images, clean startup, connectivity & volume persistence
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Python for verification CLI
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+
+      - name: Install httpx for verification CLI
+        run: python -m pip install --upgrade pip && python -m pip install httpx
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build production backend image and check size budget
+        uses: docker/build-push-action@v6
+        with:
+          context: backend
+          file: backend/Dockerfile
+          target: runtime
+          load: true
+          push: false
+          tags: radio-atlas-backend:ci
+          build-args: |
+            BUILD_VERSION=0.1.0+ci
+            GIT_SHA=${{ github.sha }}
+            BUILD_TIME=2026-12-24T00:00:00Z
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,scope=backend,mode=max
+
+      - name: Build production frontend image and check size budget
+        uses: docker/build-push-action@v6
+        with:
+          context: frontend
+          file: frontend/Dockerfile
+          target: runtime
+          load: true
+          push: false
+          tags: radio-atlas-frontend:ci
+          build-args: |
+            VITE_API_BASE_URL=
+            BUILD_VERSION=0.1.0+ci
+            GIT_SHA=${{ github.sha }}
+            BUILD_TIME=2026-12-24T00:00:00Z
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,scope=frontend,mode=max
+
+      - name: Verify non-root runtime, zero dev deps, and image size budgets
+        run: |
+          docker run --rm radio-atlas-backend:ci sh -c '
+            test "$(id -u)" = "10001" &&
+            python -c "import app.main, fastapi, alembic; print(\"backend runtime import ok\")" &&
+            ! python -c "import pytest" 2>/dev/null &&
+            ! command -v pip >/dev/null 2>&1
+          '
+          docker run --rm radio-atlas-frontend:ci sh -c '
+            test "$(id -u)" = "101" &&
+            nginx -t &&
+            test -f /usr/share/nginx/html/index.html
+          '
+          BACKEND_BYTES=$(docker image inspect radio-atlas-backend:ci --format '{{.Size}}')
+          FRONTEND_BYTES=$(docker image inspect radio-atlas-frontend:ci --format '{{.Size}}')
+          echo "Backend image bytes: ${BACKEND_BYTES}"
+          echo "Frontend image bytes: ${FRONTEND_BYTES}"
+          python3 -c "
+          b_mb = ${BACKEND_BYTES} / (1024 * 1024)
+          f_mb = ${FRONTEND_BYTES} / (1024 * 1024)
+          print(f'Backend: {b_mb:.1f} MB (budget <= 400 MB), Frontend: {f_mb:.1f} MB (budget <= 80 MB)')
+          assert b_mb <= 400.0, f'Backend image too large: {b_mb:.1f} MB'
+          assert f_mb <= 80.0, f'Frontend image too large: {f_mb:.1f} MB'
+          "
+
+      - name: Start full-stack production compose from clean environment
+        run: |
+          cat > .env.ci <<EOF
+          POSTGRES_USER=radio_atlas
+          POSTGRES_PASSWORD=ci_ephemeral_secret_987654
+          POSTGRES_DB=radio_atlas
+          FRONTEND_PORT=8080
+          RADIO_ATLAS_ENV=production
+          RADIO_ATLAS_LOG_LEVEL=INFO
+          RADIO_ATLAS_CORS_ORIGINS=["http://127.0.0.1:8080"]
+          RADIO_ATLAS_BUILD_VERSION=0.1.0+ci
+          RADIO_ATLAS_GIT_SHA=${{ github.sha }}
+          RADIO_ATLAS_BUILD_TIME=2026-12-24T00:00:00Z
+          EOF
+          docker compose --env-file .env.ci -f docker-compose.prod.yml down -v --remove-orphans
+          docker compose --env-file .env.ci -f docker-compose.prod.yml up -d --build --wait db migrate api frontend
+
+      - name: Verify service-to-service connectivity and DB network isolation
+        working-directory: backend
+        run: |
+          python -m scripts.verify_container_stack \
+            --frontend-url http://127.0.0.1:8080 \
+            --expected-sha "${{ github.sha }}"
+          if docker compose --env-file ../.env.ci -f ../docker-compose.prod.yml port db 5432 2>/dev/null | grep -q ":"; then
+            echo "ERROR: db port 5432 must not be published on the host" >&2
+            exit 1
+          fi
+          echo "Confirmed db has zero host-published ports."
+
+      - name: Verify Postgres volume persistence across container restarts
+        run: |
+          docker compose --env-file .env.ci -f docker-compose.prod.yml exec -T db \
+            psql -U radio_atlas -d radio_atlas -c \
+            "CREATE TABLE IF NOT EXISTS _ci_volume_probe (marker text NOT NULL); INSERT INTO _ci_volume_probe VALUES ('persisted-across-restart');"
+          docker compose --env-file .env.ci -f docker-compose.prod.yml restart db api
+          docker compose --env-file .env.ci -f docker-compose.prod.yml up -d --wait db api frontend
+          MARKER=$(docker compose --env-file .env.ci -f docker-compose.prod.yml exec -T db \
+            psql -U radio_atlas -d radio_atlas -tAc "SELECT marker FROM _ci_volume_probe LIMIT 1;")
+          echo "Recovered persistence marker: ${MARKER}"
+          test "${MARKER}" = "persisted-across-restart"
+          cd backend && python -m scripts.verify_container_stack \
+            --frontend-url http://127.0.0.1:8080 \
+            --expected-sha "${{ github.sha }}"
+
+      - name: Dump compose logs on failure
+        if: failure()
+        run: docker compose --env-file .env.ci -f docker-compose.prod.yml logs --tail=100 || true
+
+      - name: Tear down ephemeral compose stack and volumes
+        if: always()
+        run: |
+          docker compose --env-file .env.ci -f docker-compose.prod.yml down -v --remove-orphans || true
+          rm -f .env.ci
