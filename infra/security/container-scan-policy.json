@@ -1,0 +1,12 @@
+{
+  "max_critical": 0,
+  "max_high": 0,
+  "ignore_unfixed": true,
+  "remediation_sla_days": {
+    "CRITICAL": 1,
+    "HIGH": 7,
+    "MEDIUM": 30,
+    "LOW": 90
+  },
+  "allowlist": []
+}
