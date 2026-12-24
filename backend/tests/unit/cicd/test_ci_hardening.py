@@ -34,9 +34,9 @@ def test_backend_ci_runs_parallel_static_security_and_coverage_gate() -> None:
     assert int(match.group(1)) >= 85
 
 
-def test_security_workflow_covers_dependency_review_pip_audit_and_npm_audit() -> None:
+def test_security_workflow_covers_policy_pip_audit_and_npm_audit() -> None:
     content = _read_workflow("security.yml")
-    assert "actions/dependency-review-action@v4" in content
+    assert "workflow-policy:" in content
     assert "pip-audit" in content
     assert "npm audit --omit=dev --audit-level=high" in content
     assert "schedule:" in content

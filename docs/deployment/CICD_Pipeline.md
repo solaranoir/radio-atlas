@@ -10,7 +10,7 @@ Every pull request and push to `main` is validated by three least-privilege GitH
 | --- | --- | --- | --- |
 | **Backend CI** | `.github/workflows/ci.yml` | `lint-typecheck-security` (parallel) + `test` (Postgres 16) | Pip cache (`pyproject.toml`), Ruff lint + format, Bandit-equivalent static security (`ruff check app --select S --ignore S101,S311`), strict `mypy`, `alembic upgrade head`, `pytest --cov=app --cov-fail-under=85`, coverage XML artifact, wheel validation |
 | **Frontend CI** | `.github/workflows/frontend.yml` | `checks` + `e2e` (Playwright) | npm cache in both jobs, ESLint, `tsc -b && vite build`, Vitest 85% coverage gate (`npm run test:ci`), `npm audit --omit=dev --audit-level=high`, Playwright E2E |
-| **Security & Dependency Scanning** | `.github/workflows/security.yml` | `dependency-review` (PRs), `python-security`, `frontend-audit` | GitHub Dependency Review (`fail-on-severity: high`), `pip-audit` JSON artifact, `npm audit --omit=dev --audit-level=high`, weekly Monday 07:23 UTC scheduled sweep |
+| **Security & Dependency Scanning** | `.github/workflows/security.yml` | `workflow-policy`, `python-security`, `frontend-audit` | Workflow least-privilege policy audit, `pip-audit` JSON artifact, Ruff `S` static security, `npm audit --omit=dev --audit-level=high`, weekly Monday 07:23 UTC scheduled sweep |
 | **Live Service Tests** | `.github/workflows/live-tests.yml` | `live` (daily scheduled + manual) | Isolated from PR CI so upstream NOAA/PSK outages never block merges; pip cache + concurrency guard |
 
 ## Running the CI Gates Locally

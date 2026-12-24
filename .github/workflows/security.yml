@@ -20,19 +20,30 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  dependency-review:
-    name: GitHub dependency review
-    if: github.event_name == 'pull_request'
+  workflow-policy:
+    name: Workflow & permissions audit
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
 
-      - name: Dependency review
-        uses: actions/dependency-review-action@v4
-        with:
-          fail-on-severity: high
+      - name: Validate workflow YAML syntax and hardening policies
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          import re
+          import sys
+
+          workflows = sorted(pathlib.Path(".github/workflows").glob("*.yml"))
+          assert workflows, "No workflows found"
+          for wf in workflows:
+              text = wf.read_text(encoding="utf-8")
+              assert "permissions:" in text, f"{wf}: missing explicit permissions block"
+              assert "timeout-minutes:" in text, f"{wf}: missing job timeout-minutes"
+              assert not re.search(r"permissions:\s*write-all", text), f"{wf}: write-all forbidden"
+          print(f"Verified {len(workflows)} workflow files pass hardening policy.")
+          PY
 
   python-security:
     name: Python static & dependency audit
