@@ -32,3 +32,13 @@ npm run build
 npm run test:ci
 npm audit --omit=dev --audit-level=high
 ```
+
+## Continuous Deployment (Story 3.2)
+
+`.github/workflows/deploy.yml` runs automatically on `main` after **Backend CI** succeeds (or manually via `workflow_dispatch` with `target_environment` and `dry_run` inputs):
+
+1. **Build artifact versioning**: Computes an immutable SemVer build version (`0.1.0+<run_number>.<short_sha>`) via `app.deployment.versioning.format_artifact_version`, embeds `BUILD_VERSION`, `GIT_SHA`, and `BUILD_TIME` into `backend/Dockerfile`, and exposes them live on `GET /version`.
+2. **Remote deploy trigger**: Posts to the environment's `RENDER_DEPLOY_HOOK_URL` secret (skipped cleanly in `dry_run` mode or when the secret is not yet configured).
+3. **Automated post-deploy smoke tests**: Runs `python -m scripts.post_deploy_smoke --base-url "$DEPLOY_TARGET_URL" --expected-sha "$DEPLOY_SHA"` against `/health`, `/version`, `/metrics`, and `/api/v1/solar-conditions?limit=1` with retries and commit SHA verification.
+4. **Deployment notifications**: Emits structured webhook notifications (`deploy_started`, `deploy_succeeded`, `deploy_failed`) via `python -m scripts.notify_deploy` (with automatic redaction of sensitive keys and safe no-op when `DEPLOY_WEBHOOK_URL` is unset).
+

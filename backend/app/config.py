@@ -78,6 +78,10 @@ class Settings(BaseSettings):
     radio_atlas_env: str = "development"
     radio_atlas_log_level: str = "INFO"
     radio_atlas_service_name: str = ""
+    # Phase 5 Story 3.2 build artifact metadata (populated by Docker build args / Render env).
+    radio_atlas_build_version: str = ""
+    radio_atlas_git_sha: str = ""
+    radio_atlas_build_time: str = ""
     radio_atlas_http_access_log_enabled: bool = True
     # Phase 5 Story 2.2 Prometheus metrics and frontend RUM ingestion (ADR-012).
     radio_atlas_metrics_enabled: bool = True
