@@ -1087,3 +1087,225 @@ class EvaluationResultRecord(Base):
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
     )
+
+
+class SentinelInstrumentRecord(Base):
+    """Stable registry of instruments observed by Sentinel (P2 ATLAS-103)."""
+
+    __tablename__ = "sentinel_instruments"
+
+    instrument_id: Mapped[str] = mapped_column(String(120), primary_key=True)
+    source: Mapped[str] = mapped_column(String(64), nullable=False)
+    display_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    default_stage: Mapped[str] = mapped_column(String(32), nullable=False)
+    enabled: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+        server_default=text("true"),
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
+
+
+class SentinelHealthCurrentRecord(Base):
+    """Latest persisted Sentinel health snapshot per (instrument_id, stage)."""
+
+    __tablename__ = "sentinel_health_current"
+    __table_args__ = (
+        CheckConstraint(
+            "availability IN ('reachable', 'unavailable', 'unknown')",
+            name="ck_sentinel_current_availability",
+        ),
+        CheckConstraint(
+            "freshness IN ('current', 'stale', 'unknown')",
+            name="ck_sentinel_current_freshness",
+        ),
+        CheckConstraint(
+            "integrity IN ('valid', 'invalid', 'unknown')",
+            name="ck_sentinel_current_integrity",
+        ),
+        CheckConstraint("attempts >= 0", name="ck_sentinel_current_attempts"),
+        Index("ix_sentinel_current_source_stage", "source", "stage"),
+        Index("ix_sentinel_current_checked_at", "checked_at"),
+    )
+
+    instrument_id: Mapped[str] = mapped_column(
+        String(120),
+        ForeignKey("sentinel_instruments.instrument_id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    stage: Mapped[str] = mapped_column(String(32), primary_key=True)
+    source: Mapped[str] = mapped_column(String(64), nullable=False)
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    last_observation_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    last_success_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    availability: Mapped[str] = mapped_column(String(16), nullable=False)
+    freshness: Mapped[str] = mapped_column(String(16), nullable=False)
+    integrity: Mapped[str] = mapped_column(String(16), nullable=False)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    latency_ms: Mapped[float | None] = mapped_column(Double, nullable=True)
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    detail: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default=text("''"))
+    policy_version: Mapped[str] = mapped_column(String(64), nullable=False)
+    reasons: Mapped[list[str]] = mapped_column(JSONB, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
+
+
+class SentinelHealthEventRecord(Base):
+    """Meaningful Sentinel state transitions with coalescing for repeated failures."""
+
+    __tablename__ = "sentinel_health_events"
+    __table_args__ = (
+        CheckConstraint(
+            "availability IN ('reachable', 'unavailable', 'unknown')",
+            name="ck_sentinel_events_availability",
+        ),
+        CheckConstraint(
+            "freshness IN ('current', 'stale', 'unknown')",
+            name="ck_sentinel_events_freshness",
+        ),
+        CheckConstraint(
+            "integrity IN ('valid', 'invalid', 'unknown')",
+            name="ck_sentinel_events_integrity",
+        ),
+        CheckConstraint("occurrences >= 1", name="ck_sentinel_events_occurrences"),
+        Index(
+            "ix_sentinel_events_instrument_checked",
+            "instrument_id",
+            "stage",
+            "checked_at",
+        ),
+        Index("ix_sentinel_events_checked_at", "checked_at"),
+        Index("ix_sentinel_events_last_seen_at", "last_seen_at"),
+    )
+
+    id: Mapped[int] = mapped_column(
+        BigInteger,
+        Identity(always=True),
+        primary_key=True,
+        autoincrement=True,
+    )
+    event_key: Mapped[str] = mapped_column(String(128), nullable=False, unique=True)
+    instrument_id: Mapped[str] = mapped_column(
+        String(120),
+        ForeignKey("sentinel_instruments.instrument_id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    source: Mapped[str] = mapped_column(String(64), nullable=False)
+    stage: Mapped[str] = mapped_column(String(32), nullable=False)
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    last_observation_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    availability: Mapped[str] = mapped_column(String(16), nullable=False)
+    freshness: Mapped[str] = mapped_column(String(16), nullable=False)
+    integrity: Mapped[str] = mapped_column(String(16), nullable=False)
+    previous_availability: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    previous_freshness: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    previous_integrity: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    detail: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default=text("''"))
+    policy_version: Mapped[str] = mapped_column(String(64), nullable=False)
+    reasons: Mapped[list[str]] = mapped_column(JSONB, nullable=False)
+    occurrences: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=1,
+        server_default=text("1"),
+    )
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
+
+
+class SentinelHealthHourlyRecord(Base):
+    """Bounded hourly health aggregates per (bucket_start, instrument_id, stage)."""
+
+    __tablename__ = "sentinel_health_hourly"
+    __table_args__ = (
+        CheckConstraint("checks_total >= 0", name="ck_sentinel_hourly_checks_total"),
+        Index("ix_sentinel_hourly_bucket_start", "bucket_start"),
+    )
+
+    bucket_start: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    instrument_id: Mapped[str] = mapped_column(
+        String(120),
+        ForeignKey("sentinel_instruments.instrument_id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    stage: Mapped[str] = mapped_column(String(32), primary_key=True)
+    source: Mapped[str] = mapped_column(String(64), nullable=False)
+    checks_total: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default=text("0"),
+    )
+    reachable_count: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default=text("0"),
+    )
+    unavailable_count: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default=text("0"),
+    )
+    unknown_availability_count: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default=text("0"),
+    )
+    current_freshness_count: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default=text("0"),
+    )
+    stale_freshness_count: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default=text("0"),
+    )
+    valid_integrity_count: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default=text("0"),
+    )
+    invalid_integrity_count: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default=text("0"),
+    )
+    max_latency_ms: Mapped[float | None] = mapped_column(Double, nullable=True)
+    last_checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    policy_version: Mapped[str] = mapped_column(String(64), nullable=False)
