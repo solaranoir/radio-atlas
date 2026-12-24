@@ -94,7 +94,9 @@ jobs:
 
       - name: Verify non-root runtime, zero dev deps, and image size budgets
         run: |
-          docker run --rm radio-atlas-backend:ci sh -c '
+          docker run --rm \
+            -e RADIO_ATLAS_DATABASE_URL=postgresql+psycopg://radio_atlas:test@localhost:5432/test \
+            radio-atlas-backend:ci sh -c '
             test "$(id -u)" = "10001" &&
             python -c "import app.main, fastapi, alembic; print(\"backend runtime import ok\")" &&
             ! python -c "import pytest" 2>/dev/null &&
