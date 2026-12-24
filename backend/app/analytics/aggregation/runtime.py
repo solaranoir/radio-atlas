@@ -231,10 +231,11 @@ async def run_hourly_job(
 ) -> None:
     # Aggregation is blocking SQL that can run for minutes on busy hours; keep
     # it off the event loop so MQTT intake is not starved meanwhile.
-    succeeded, latency_ms, error = await asyncio.to_thread(
+    outcome = await asyncio.to_thread(
         _run_refresh, partial(_hourly, live_rollups=live_rollups), job_name="hourly"
     )
-    if sentinel_recorder is not None:
+    if sentinel_recorder is not None and isinstance(outcome, tuple):
+        succeeded, latency_ms, error = outcome
         sentinel_recorder.emit(
             map_rollup_heartbeat(
                 succeeded=succeeded,
@@ -249,8 +250,9 @@ async def run_hourly_job(
 
 
 async def run_daily_job(*, sentinel_recorder: SentinelRecorder | None = None) -> None:
-    succeeded, latency_ms, error = await asyncio.to_thread(_run_refresh, _daily, job_name="daily")
-    if sentinel_recorder is not None:
+    outcome = await asyncio.to_thread(_run_refresh, _daily, job_name="daily")
+    if sentinel_recorder is not None and isinstance(outcome, tuple):
+        succeeded, latency_ms, error = outcome
         sentinel_recorder.emit(
             map_rollup_heartbeat(
                 succeeded=succeeded,
