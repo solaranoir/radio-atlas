@@ -51,6 +51,9 @@ jobs:
       - name: Run static security analysis (Ruff S rules)
         run: ruff check app --select S --ignore S101,S311
 
+      - name: Check Alembic migration rollback safety
+        run: python -m scripts.check_migration_safety
+
       - name: Run mypy
         run: mypy .
 
