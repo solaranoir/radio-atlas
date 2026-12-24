@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -55,6 +56,7 @@ from app.logging.logger import get_logger
 logger = get_logger(__name__)
 
 PURPOSE = "qso_story"
+DEFAULT_SETTLED_STORY_CACHE_SIZE = 256
 
 BundleBuilder = Callable[[EvidenceSubject, datetime], EvidenceBundle]
 
@@ -131,14 +133,47 @@ class QSOStoryService:
         repository: StoryRepository,
         build_bundle: BundleBuilder,
         now: Callable[[], datetime] = _utcnow,
+        settled_cache_size: int = 0,
     ) -> None:
         self._model = model
         self._prompts = prompts
         self._repository = repository
         self._build_bundle = build_bundle
         self._now = now
+        self._settled_cache_size = max(0, settled_cache_size)
+        self._settled_cache: OrderedDict[tuple[str, str, str], QSOStory] = OrderedDict()
+        self._id_cache: OrderedDict[uuid.UUID, QSOStory] = OrderedDict()
         # One slot per story being generated: requests for it wait their turn.
         self._inflight: dict[tuple[str, str, str], _Slot] = {}
+
+    def _get_cached_settled(self, slot: tuple[str, str, str]) -> QSOStory | None:
+        if self._settled_cache_size <= 0:
+            return None
+        story = self._settled_cache.get(slot)
+        if story is not None:
+            self._settled_cache.move_to_end(slot)
+        return story
+
+    def _put_cached_settled(self, slot: tuple[str, str, str], story: QSOStory) -> None:
+        if self._settled_cache_size <= 0:
+            return
+        self._settled_cache[slot] = story
+        self._settled_cache.move_to_end(slot)
+        while len(self._settled_cache) > self._settled_cache_size:
+            self._settled_cache.popitem(last=False)
+        self._id_cache[story.id] = story
+        self._id_cache.move_to_end(story.id)
+        while len(self._id_cache) > self._settled_cache_size:
+            self._id_cache.popitem(last=False)
+
+    def _evict_cached_settled(self, slot: tuple[str, str, str]) -> None:
+        removed = self._settled_cache.pop(slot, None)
+        if removed is not None:
+            self._id_cache.pop(removed.id, None)
+
+    def clear_cache(self) -> None:
+        self._settled_cache.clear()
+        self._id_cache.clear()
 
     async def story_for(
         self, subject: EvidenceSubject, *, visitor: str, regenerate: bool = False
@@ -153,9 +188,15 @@ class QSOStoryService:
         shared.waiting += 1
         try:
             async with shared.lock:
-                if not regenerate:
+                if regenerate:
+                    self._evict_cached_settled(slot)
+                else:
+                    mem_cached = self._get_cached_settled(slot)
+                    if mem_cached is not None:
+                        return StoryResult("cached", mem_cached)
                     cached = await self._repository.latest(key, template_ref, model)
                     if cached is not None:
+                        self._put_cached_settled(slot, cached)
                         return StoryResult("cached", cached)
                 if shared.failure is not None:
                     # A request just before this one failed (a slow or broken
@@ -195,6 +236,11 @@ class QSOStoryService:
         )
 
     async def get(self, story_id: uuid.UUID) -> QSOStory | None:
+        if self._settled_cache_size > 0:
+            cached = self._id_cache.get(story_id)
+            if cached is not None:
+                self._id_cache.move_to_end(story_id)
+                return cached
         return await self._repository.get(story_id)
 
     async def _generate(
@@ -276,6 +322,8 @@ class QSOStoryService:
         )
         settled = bundle.built_at >= settles_at(subject)
         await self._repository.save(story, subject_key=key, settled=settled)
+        if settled:
+            self._put_cached_settled((key, str(rendered.template), model), story)
         logger.info(
             "QSO story generated",
             extra={
@@ -308,4 +356,5 @@ def get_story_service() -> QSOStoryService:
         prompts=get_prompt_library(),
         repository=DatabaseStoryRepository(create_session),
         build_bundle=build_evidence,
+        settled_cache_size=DEFAULT_SETTLED_STORY_CACHE_SIZE,
     )
