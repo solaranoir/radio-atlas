@@ -46,7 +46,8 @@ def upsert_band_rollups(
     if not rows:
         return
 
-    for chunk in _chunked([dict(row) for row in rows]):
+    values = [row if isinstance(row, dict) else dict(row) for row in rows]
+    for chunk in _chunked(values):
         _upsert_band_chunk(session, model=model, values=chunk)
 
 
@@ -88,13 +89,7 @@ def upsert_station_rollups(
     if not rows:
         return
 
-    values = [
-        {
-            **dict(row),
-            "direction": direction,
-        }
-        for row in rows
-    ]
+    values = [{**row, "direction": direction} for row in rows]
 
     for chunk in _chunked(values):
         _upsert_station_chunk(session, model=model, values=chunk)

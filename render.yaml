@@ -56,6 +56,11 @@ services:
       # API only: cancel queries over 30 s (503 query_timeout). Not on the worker.
       - key: RADIO_ATLAS_DB_STATEMENT_TIMEOUT_SECONDS
         value: "30"
+      # Cap API + worker combined connections at <=10 on the 256 MB Postgres plan.
+      - key: RADIO_ATLAS_DB_POOL_SIZE
+        value: "4"
+      - key: RADIO_ATLAS_DB_MAX_OVERFLOW
+        value: "2"
       - key: RUN_MIGRATIONS_ON_START
         value: "false"
 
@@ -89,6 +94,10 @@ services:
         value: INFO
       - key: RADIO_ATLAS_SERVICE_NAME
         value: radio-atlas-ingestion
+      - key: RADIO_ATLAS_DB_POOL_SIZE
+        value: "2"
+      - key: RADIO_ATLAS_DB_MAX_OVERFLOW
+        value: "2"
       - key: RADIO_ATLAS_DATABASE_URL
         fromDatabase:
           name: radio-atlas-db
