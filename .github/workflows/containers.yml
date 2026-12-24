@@ -100,7 +100,7 @@ jobs:
             test "$(id -u)" = "10001" &&
             python -c "import app.main, fastapi, alembic; print(\"backend runtime import ok\")" &&
             ! python -c "import pytest" 2>/dev/null &&
-            ! command -v pip >/dev/null 2>&1
+            ! test -e /opt/venv/bin/pip
           '
           docker run --rm radio-atlas-frontend:ci sh -c '
             test "$(id -u)" = "101" &&

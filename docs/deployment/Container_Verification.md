@@ -6,7 +6,7 @@
 
 Every change to Dockerfiles, Compose files, Nginx configs, or package manifests runs the end-to-end `container-e2e` job on GitHub Actions:
 
-1. **Image builds & hardening**: Builds both `backend/Dockerfile` (`target: runtime`) and `frontend/Dockerfile` (`target: runtime`) with BuildKit + GHA caching, verifies non-root UIDs (`10001` / `101`), confirms `pytest` and `pip` are absent from backend `runtime`, runs `nginx -t`, and enforces size budgets (`backend <= 400 MB`, `frontend <= 80 MB`).
+1. **Image builds & hardening**: Builds both `backend/Dockerfile` (`target: runtime`) and `frontend/Dockerfile` (`target: runtime`) with BuildKit + GHA caching, verifies non-root UIDs (`10001` / `101`), confirms `pytest` and `/opt/venv/bin/pip` are absent from backend `runtime`, runs `nginx -t`, and enforces size budgets (`backend <= 400 MB`, `frontend <= 80 MB`).
 2. **Clean-environment startup**: Starts `db`, `migrate`, `api`, and `frontend` via `docker-compose.prod.yml` from an empty volume and waits for `migrate` to exit `0` and all services to report `healthy`.
 3. **Service-to-service connectivity & isolation**: Executes `python -m scripts.verify_container_stack` against `http://127.0.0.1:8080` to verify SPA HTML + security headers, `/nginx-health`, proxied `/health` (`frontend → api`), proxied `/version` matching the built commit SHA, and proxied `/api/v1/solar-conditions?limit=1` (`frontend → api → db`), while confirming `db` exposes zero host ports.
 4. **Volume persistence across restarts**: Writes a marker row into `radio_atlas_pgdata` via Postgres, runs `docker compose restart db api`, confirms the marker survives intact, and re-verifies HTTP connectivity.
