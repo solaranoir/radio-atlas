@@ -1,3 +1,4 @@
+import { memo, useCallback, useMemo } from "react";
 import type { SolarCorrelation, SolarCorrelationPoint, StatisticsResolution } from "../api/statistics";
 import type { Resource } from "./useStatistics";
 import { ChartCard, DataTable } from "./charts/ChartCard";
@@ -18,21 +19,45 @@ interface SolarSectionProps {
 
 const SOLAR_COLOR = SERIES_COLORS[3];
 const ACTIVITY_COLOR = SERIES_COLORS[0];
+const EMPTY_POINTS: SolarCorrelationPoint[] = [];
 
 /**
  * Solar measure and radio activity as two charts on a shared time axis
  * (small multiples, never one chart with two y scales), then the paired
  * buckets as a scatter with Pearson r in words.
  */
-export function SolarSection({ solar, times, resolution, measure, scope }: SolarSectionProps) {
+export const SolarSection = memo(function SolarSection({ solar, times, resolution, measure, scope }: SolarSectionProps) {
     const label = solarMeasureLabel(measure);
-    const points = solar.data?.points ?? [];
+    const points = solar.data?.points ?? EMPTY_POINTS;
     const empty = solar.data === null
         ? ""
         : points.length ? null : `No buckets in this range have both ${label} readings and radio activity (${scope}).`;
-    const byTime = new Map(points.map((point) => [Date.parse(point.bucket_start), point]));
-    const formatTime = (time: number) => formatBucket(time, resolution);
+    const byTime = useMemo(() => new Map(points.map((point) => [Date.parse(point.bucket_start), point])), [points]);
+    const formatTime = useCallback((time: number) => formatBucket(time, resolution), [resolution]);
     const perBucket = resolution === "hour" ? "hourly" : "daily";
+
+    const solarSeries = useMemo(
+        () => [{ key: "solar", label, color: SOLAR_COLOR, values: times.map((time) => byTime.get(time)?.solar_value ?? null) }],
+        [label, times, byTime],
+    );
+    const activitySeries = useMemo(
+        () => [{ key: "observations", label: "Observations", color: ACTIVITY_COLOR, values: times.map((time) => byTime.get(time)?.observation_count ?? null) }],
+        [times, byTime],
+    );
+    const scatterPoints = useMemo(
+        () => points.map((point) => ({
+            key: point.bucket_start,
+            x: point.solar_value,
+            y: point.observation_count,
+            title: formatTime(Date.parse(point.bucket_start)),
+            rows: [
+                { key: "observations", label: "Observations", value: formatCount(point.observation_count) },
+                { key: "solar", label, value: formatNumber(point.solar_value) },
+                { key: "snr", label: "Average SNR", value: formatSnr(point.average_snr_db) },
+            ],
+        })),
+        [points, formatTime, label],
+    );
 
     const table = (
         <DataTable<SolarCorrelationPoint>
@@ -64,7 +89,7 @@ export function SolarSection({ solar, times, resolution, measure, scope }: Solar
                 <LineChart
                     label={`${label}, ${perBucket} average`}
                     times={times}
-                    series={[{ key: "solar", label, color: SOLAR_COLOR, values: times.map((time) => byTime.get(time)?.solar_value ?? null) }]}
+                    series={solarSeries}
                     formatTime={formatTime}
                     formatValue={formatNumber}
                     height={150}
@@ -74,7 +99,7 @@ export function SolarSection({ solar, times, resolution, measure, scope }: Solar
                 <LineChart
                     label={`Radio observations ${resolution === "hour" ? "per hour" : "per day"}`}
                     times={times}
-                    series={[{ key: "observations", label: "Observations", color: ACTIVITY_COLOR, values: times.map((time) => byTime.get(time)?.observation_count ?? null) }]}
+                    series={activitySeries}
                     formatTime={formatTime}
                     formatValue={formatCount}
                     height={150}
@@ -102,17 +127,7 @@ export function SolarSection({ solar, times, resolution, measure, scope }: Solar
                     xLabel={label}
                     yLabel="Observations"
                     color={ACTIVITY_COLOR}
-                    points={points.map((point) => ({
-                        key: point.bucket_start,
-                        x: point.solar_value,
-                        y: point.observation_count,
-                        title: formatTime(Date.parse(point.bucket_start)),
-                        rows: [
-                            { key: "observations", label: "Observations", value: formatCount(point.observation_count) },
-                            { key: "solar", label, value: formatNumber(point.solar_value) },
-                            { key: "snr", label: "Average SNR", value: formatSnr(point.average_snr_db) },
-                        ],
-                    }))}
+                    points={scatterPoints}
                 />
                 <p className="chart-card__note">
                     Correlation is not causation: band openings also follow time of day and season, which a short range cannot separate from solar effects.
@@ -120,4 +135,4 @@ export function SolarSection({ solar, times, resolution, measure, scope }: Solar
             </ChartCard>
         </>
     );
-}
+});

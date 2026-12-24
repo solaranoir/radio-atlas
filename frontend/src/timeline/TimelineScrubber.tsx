@@ -80,7 +80,34 @@ export function TimelineScrubber() {
     };
     const isFullHistory = range && history && timestampMicroseconds(range.start_time) === timestampMicroseconds(history.start_time) && timestampMicroseconds(range.end_time) === timestampMicroseconds(history.end_time);
     const selectedBucket = data?.buckets.find((bucket) => position && timestampMicroseconds(position) >= timestampMicroseconds(bucket.start_time) && timestampMicroseconds(position) < timestampMicroseconds(bucket.end_time));
-    const peakCount = Math.max(0, ...(data?.buckets.map((bucket) => bucket.observation_count) ?? []));
+    const peakCount = useMemo(() => {
+        if (!data)
+            return 0;
+        let peak = 0;
+        for (const bucket of data.buckets) {
+            if (bucket.observation_count > peak)
+                peak = bucket.observation_count;
+        }
+        return peak;
+    }, [data]);
+    const densityMarks = useMemo(() => {
+        if (!data || !rangeStart || !rangeEnd)
+            return null;
+        const activeRange = { start_time: rangeStart, end_time: rangeEnd };
+        return (
+            <>
+                {data.buckets.map((bucket) => {
+                    const start = positionFraction(activeRange, bucket.start_time) * 1000;
+                    const width = positionFraction(activeRange, bucket.end_time) * 1000 - start;
+                    return <rect key={bucket.start_time} x={start} width={width} y={100 - bucket.normalized_density * 100} height={bucket.normalized_density * 100}/>;
+                })}
+                {data.events.map((event) => {
+                    const x = positionFraction(activeRange, event.start_time) * 1000;
+                    return <line key={`${event.source}:${event.id}`} className="timeline__marker" x1={x} x2={x} y1="0" y2="100"/>;
+                })}
+            </>
+        );
+    }, [data, rangeStart, rangeEnd]);
     const panel = (<section className="timeline" aria-labelledby={labelId}>
             <header className="timeline__heading">
                 <div><h2 id={labelId}>Explore radio activity</h2><p>Find a time to replay</p></div>
@@ -126,12 +153,7 @@ export function TimelineScrubber() {
                         </div>
                         <div className="timeline__density" aria-hidden="true">
                             <svg viewBox="0 0 1000 100" preserveAspectRatio="none">
-                                {data.buckets.map((bucket) => {
-                const start = positionFraction(range, bucket.start_time) * 1000;
-                const width = positionFraction(range, bucket.end_time) * 1000 - start;
-                return <rect key={bucket.start_time} x={start} width={width} y={100 - bucket.normalized_density * 100} height={bucket.normalized_density * 100}/>;
-            })}
-                                {data.events.map((event) => <line key={`${event.source}:${event.id}`} className="timeline__marker" x1={positionFraction(range, event.start_time) * 1000} x2={positionFraction(range, event.start_time) * 1000} y1="0" y2="100"/>)}
+                                {densityMarks}
                                 <line className="timeline__cursor" x1={positionFraction(range, position) * 1000} x2={positionFraction(range, position) * 1000} y1="0" y2="100"/>
                             </svg>
                         </div>

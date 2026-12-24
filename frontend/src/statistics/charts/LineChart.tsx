@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent, type PointerEvent } from "react";
+import { memo, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { formatAxisNumber, formatTimeTick, linearScale, niceTicks, timeTicks } from "../scale";
 import { ChartTooltip } from "./ChartCard";
 import { useElementWidth } from "./useElementWidth";
@@ -42,39 +42,87 @@ function segments(values: readonly (number | null)[]): { index: number; value: n
     return runs;
 }
 
+/** Binary search for the index in ascending ``times`` closest to ``target``. */
+function nearestTimeIndex(times: readonly number[], target: number): number {
+    const last = times.length - 1;
+    if (last <= 0 || target <= times[0])
+        return 0;
+    if (target >= times[last])
+        return last;
+    let low = 0;
+    let high = last;
+    while (low < high) {
+        const mid = (low + high) >> 1;
+        if (times[mid] < target)
+            low = mid + 1;
+        else
+            high = mid;
+    }
+    return Math.abs(times[low] - target) < Math.abs(times[low - 1] - target) ? low : low - 1;
+}
+
 /**
  * Multi-series time line chart on one y axis. A crosshair snaps to the
  * nearest bucket and the tooltip lists every series there. Focus the plot and
  * use the arrow keys (Home/End) to step through buckets without a pointer.
  */
-export function LineChart({ label, times, series, formatTime, formatValue, height = 220, zeroBased = true }: LineChartProps) {
+export const LineChart = memo(function LineChart({ label, times, series, formatTime, formatValue, height = 220, zeroBased = true }: LineChartProps) {
     const [container, width] = useElementWidth<HTMLDivElement>();
     const [active, setActive] = useState<number | null>(null);
+    const cachedLeft = useRef<number | null>(null);
 
-    const values = series.flatMap((item) => item.values.filter((value): value is number => value !== null));
-    const min = values.length ? Math.min(...values) : 0;
-    const max = values.length ? Math.max(...values) : 1;
-    const ticks = niceTicks(zeroBased ? Math.min(0, min) : min, max);
-    const plotWidth = Math.max(width - MARGIN.left - MARGIN.right, 1);
-    const plotHeight = height - MARGIN.top - MARGIN.bottom;
-    const start = times[0] ?? 0;
-    const end = times[times.length - 1] ?? 1;
-    const x = linearScale(start, end, MARGIN.left, MARGIN.left + plotWidth);
-    const y = linearScale(ticks[0], ticks[ticks.length - 1], MARGIN.top + plotHeight, MARGIN.top);
-    const xTicks = timeTicks(start, end, Math.max(2, Math.floor(plotWidth / 90)));
+    const layout = useMemo(() => {
+        let min = Infinity;
+        let max = -Infinity;
+        for (const item of series) {
+            for (const value of item.values) {
+                if (value !== null) {
+                    if (value < min) min = value;
+                    if (value > max) max = value;
+                }
+            }
+        }
+        if (min === Infinity) {
+            min = 0;
+            max = 1;
+        }
+        const ticks = niceTicks(zeroBased ? Math.min(0, min) : min, max);
+        const plotWidth = Math.max(width - MARGIN.left - MARGIN.right, 1);
+        const plotHeight = height - MARGIN.top - MARGIN.bottom;
+        const start = times[0] ?? 0;
+        const end = times[times.length - 1] ?? 1;
+        const x = linearScale(start, end, MARGIN.left, MARGIN.left + plotWidth);
+        const y = linearScale(ticks[0], ticks[ticks.length - 1], MARGIN.top + plotHeight, MARGIN.top);
+        const xTicks = timeTicks(start, end, Math.max(2, Math.floor(plotWidth / 90)));
+        const paths = series.map((item) => ({
+            key: item.key,
+            color: item.color,
+            runs: segments(item.values).map((run) => ({
+                key: `${item.key}-${run[0].index}`,
+                single: run.length === 1 ? { cx: x(times[run[0].index]), cy: y(run[0].value) } : null,
+                points: run.length > 1 ? run.map((point) => `${x(times[point.index])},${y(point.value)}`).join(" ") : "",
+            })),
+        }));
+        return { ticks, plotWidth, plotHeight, start, end, x, y, xTicks, paths };
+    }, [series, times, width, height, zeroBased]);
 
-    function nearest(clientX: number, left: number): number {
-        const time = start + ((clientX - left - MARGIN.left) / plotWidth) * (end - start);
-        let best = 0;
-        times.forEach((candidate, index) => {
-            if (Math.abs(candidate - time) < Math.abs(times[best] - time))
-                best = index;
-        });
-        return best;
+    const { ticks, plotWidth, plotHeight, start, end, x, y, xTicks, paths } = layout;
+
+    function onPointerEnter(event: PointerEvent<SVGSVGElement>) {
+        cachedLeft.current = event.currentTarget.getBoundingClientRect().left;
     }
 
     function onPointerMove(event: PointerEvent<SVGSVGElement>) {
-        setActive(nearest(event.clientX, event.currentTarget.getBoundingClientRect().left));
+        const left = cachedLeft.current ?? event.currentTarget.getBoundingClientRect().left;
+        cachedLeft.current = left;
+        const time = start + ((event.clientX - left - MARGIN.left) / plotWidth) * (end - start);
+        const next = nearestTimeIndex(times, time);
+        setActive((previous) => (previous === next ? previous : next));
+    }
+
+    function onPointerLeave() {
+        cachedLeft.current = null;
+        setActive(null);
     }
 
     function onKeyDown(event: KeyboardEvent<SVGSVGElement>) {
@@ -97,8 +145,9 @@ export function LineChart({ label, times, series, formatTime, formatValue, heigh
                 role="img"
                 aria-label={`${label}. Focus and use the arrow keys to read values, or show the table.`}
                 tabIndex={0}
+                onPointerEnter={onPointerEnter}
                 onPointerMove={onPointerMove}
-                onPointerLeave={() => setActive(null)}
+                onPointerLeave={onPointerLeave}
                 onKeyDown={onKeyDown}
                 onBlur={() => setActive(null)}
                 className="chart__svg"
@@ -116,14 +165,14 @@ export function LineChart({ label, times, series, formatTime, formatValue, heigh
                         {formatTimeTick(tick, end - start)}
                     </text>
                 ))}
-                {series.map((item) => segments(item.values).map((run) => run.length === 1
-                    ? <circle key={`${item.key}-${run[0].index}`} cx={x(times[run[0].index])} cy={y(run[0].value)} r={2} fill={item.color} />
+                {paths.map((item) => item.runs.map((run) => run.single
+                    ? <circle key={run.key} cx={run.single.cx} cy={run.single.cy} r={2} fill={item.color} />
                     : (
                         <polyline
-                            key={`${item.key}-${run[0].index}`}
+                            key={run.key}
                             className="chart__line"
                             stroke={item.color}
-                            points={run.map((point) => `${x(times[point.index])},${y(point.value)}`).join(" ")}
+                            points={run.points}
                         />
                     )))}
                 {activeTime !== null && (
@@ -150,4 +199,4 @@ export function LineChart({ label, times, series, formatTime, formatValue, heigh
             )}
         </div>
     );
-}
+});

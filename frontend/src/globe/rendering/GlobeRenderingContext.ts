@@ -67,14 +67,20 @@ export class GlobeRenderingContext {
     private readonly performanceMonitor: RenderingPerformanceMonitor;
 
     private animationFrameId: number | null = null;
+    private cachedCanvasRect: DOMRect | null = null;
     private container: HTMLElement | null = null;
+    private currentCursor: "grab" | "pointer" = "grab";
     private hoveredObject: THREE.Object3D | null = null;
+    private isStarted = false;
     private onCameraChange: ((camera: GlobeCameraState) => void) | null = null;
     private onPerformanceSnapshot:
         ((snapshot: RenderingPerformanceSnapshot) => void) | null = null;
     private onSelectionChange: ((selection: GlobeSelection) => void) | null =
         null;
+    private pendingPointerEvent: PointerEvent | null = null;
     private pointerDownPosition: THREE.Vector2 | null = null;
+    private pointerMoveFrameId: number | null = null;
+    private readonly pointerNdc = new THREE.Vector2();
     private reducedMotion = false;
     private solarUpdateAccumulator = 0;
     private selectedObject: THREE.Object3D | null = null;
@@ -357,12 +363,49 @@ export class GlobeRenderingContext {
         this.handleSelection(event);
     };
 
-    private selectAtNormalizedCoordinates(x: number, y: number): void {
-        this.raycaster.setFromCamera(new THREE.Vector2(x, y), this.camera);
+    private getInteractiveGroups(): THREE.Object3D[] {
+        const groups: THREE.Object3D[] = [];
+        if (this.stations.group.visible) {
+            groups.push(this.stations.group);
+        }
+        if (this.signalArcs.group.visible) {
+            groups.push(this.signalArcs.group);
+        }
+        return groups;
+    }
 
-        const intersections = this.raycaster
-            .intersectObjects(this.scene.children, true)
-            .filter(({ object }) => isObjectVisible(object));
+    private setCanvasCursor(cursor: "grab" | "pointer"): void {
+        if (this.currentCursor === cursor) {
+            return;
+        }
+        this.currentCursor = cursor;
+        this.renderer.domElement.style.cursor = cursor;
+    }
+
+    private pointerToNdc(clientX: number, clientY: number): THREE.Vector2 {
+        const bounds =
+            this.cachedCanvasRect ??
+            this.renderer.domElement.getBoundingClientRect();
+        this.cachedCanvasRect = bounds;
+        const width = bounds.width || 1;
+        const height = bounds.height || 1;
+        this.pointerNdc.set(
+            ((clientX - bounds.left) / width) * 2 - 1,
+            -((clientY - bounds.top) / height) * 2 + 1,
+        );
+        return this.pointerNdc;
+    }
+
+    private selectAtNormalizedCoordinates(x: number, y: number): void {
+        this.pointerNdc.set(x, y);
+        this.raycaster.setFromCamera(this.pointerNdc, this.camera);
+
+        const interactive = this.getInteractiveGroups();
+        const intersections = interactive.length
+            ? this.raycaster
+                  .intersectObjects(interactive, true)
+                  .filter(({ object }) => isObjectVisible(object))
+            : [];
 
         const stationIntersection = intersections.find(
             ({ object }) => object.userData.station,
@@ -394,20 +437,32 @@ export class GlobeRenderingContext {
     }
 
     private handlePointerMove = (event: PointerEvent): void => {
-        const pointer = pointerToNormalizedDeviceCoordinates(
-            event.clientX,
-            event.clientY,
-            this.renderer.domElement,
+        this.pendingPointerEvent = event;
+        if (this.pointerMoveFrameId !== null) {
+            return;
+        }
+        this.pointerMoveFrameId = window.requestAnimationFrame(
+            this.flushPointerMove,
         );
+    };
 
-        this.raycaster.setFromCamera(
-            new THREE.Vector2(pointer.x, pointer.y),
-            this.camera,
-        );
+    private flushPointerMove = (): void => {
+        this.pointerMoveFrameId = null;
+        const event = this.pendingPointerEvent;
+        this.pendingPointerEvent = null;
+        if (!event) {
+            return;
+        }
 
-        const intersections = this.raycaster
-            .intersectObjects(this.scene.children, true)
-            .filter(({ object }) => isObjectVisible(object));
+        const ndc = this.pointerToNdc(event.clientX, event.clientY);
+        this.raycaster.setFromCamera(ndc, this.camera);
+
+        const interactive = this.getInteractiveGroups();
+        const intersections = interactive.length
+            ? this.raycaster
+                  .intersectObjects(interactive, true)
+                  .filter(({ object }) => isObjectVisible(object))
+            : [];
 
         const hoverTarget = findHoverTarget(intersections);
 
@@ -426,16 +481,20 @@ export class GlobeRenderingContext {
             }
         }
 
-        this.renderer.domElement.style.cursor = hoverTarget
-            ? "pointer"
-            : "grab";
+        this.setCanvasCursor(hoverTarget ? "pointer" : "grab");
     };
 
     private handlePointerLeave = (): void => {
+        if (this.pointerMoveFrameId !== null) {
+            window.cancelAnimationFrame(this.pointerMoveFrameId);
+            this.pointerMoveFrameId = null;
+        }
+        this.pendingPointerEvent = null;
+        this.cachedCanvasRect = null;
         this.clearHover();
         this.hideTooltip();
 
-        this.renderer.domElement.style.cursor = "grab";
+        this.setCanvasCursor("grab");
     };
 
     private updateSolarLighting(): void {
@@ -488,36 +547,15 @@ export class GlobeRenderingContext {
     private findObjectForSelection(
         selection: Exclude<GlobeSelection, null>,
     ): THREE.Object3D | null {
-        let match: THREE.Object3D | null = null;
+        if (selection.kind === "station") {
+            return this.stations.getMarker(selection.station.id) ?? null;
+        }
 
-        this.scene.traverse((object) => {
-            if (match) {
-                return;
-            }
+        if (selection.kind === "signal-path") {
+            return this.signalArcs.getArc(selection.path.id) ?? null;
+        }
 
-            if (selection.kind === "station" && object.userData.station) {
-                const station = object.userData.station as Station;
-
-                if (station.id === selection.station.id) {
-                    match = object;
-                }
-
-                return;
-            }
-
-            if (
-                selection.kind === "signal-path" &&
-                object.userData.signalPath
-            ) {
-                const path = object.userData.signalPath as SignalPath;
-
-                if (path.id === selection.path.id) {
-                    match = object;
-                }
-            }
-        });
-
-        return match;
+        return null;
     }
 
     constructor() {
@@ -739,6 +777,7 @@ export class GlobeRenderingContext {
 
         this.camera.aspect = width / height;
         this.camera.updateProjectionMatrix();
+        this.cachedCanvasRect = null;
     }
 
     mount(container: HTMLElement): void {
@@ -758,21 +797,36 @@ export class GlobeRenderingContext {
 
         document.body.appendChild(this.tooltipElement);
 
-        const { width, height } = container.getBoundingClientRect();
+        const rect = container.getBoundingClientRect();
+        this.cachedCanvasRect = rect;
 
-        this.resize(width, height);
+        this.resize(rect.width, rect.height);
+        document.addEventListener(
+            "visibilitychange",
+            this.handleVisibilityChange,
+        );
     }
 
     start(): void {
+        this.isStarted = true;
+        if (document.hidden) {
+            return;
+        }
         if (this.animationFrameId !== null) {
             this.clock.start();
             return;
         }
 
+        this.clock.start();
         this.animationFrameId = window.requestAnimationFrame(this.render);
     }
 
     stop(): void {
+        this.isStarted = false;
+        this.pauseRenderLoop();
+    }
+
+    private pauseRenderLoop(): void {
         if (this.animationFrameId === null) {
             return;
         }
@@ -781,9 +835,31 @@ export class GlobeRenderingContext {
         this.animationFrameId = null;
     }
 
+    private handleVisibilityChange = (): void => {
+        if (document.hidden) {
+            this.clock.stop();
+            this.pauseRenderLoop();
+            return;
+        }
+        if (this.isStarted && this.animationFrameId === null) {
+            this.clock.start();
+            this.animationFrameId = window.requestAnimationFrame(this.render);
+        }
+    };
+
     dispose(): void {
         this.clock.stop();
         this.stop();
+        if (this.pointerMoveFrameId !== null) {
+            window.cancelAnimationFrame(this.pointerMoveFrameId);
+            this.pointerMoveFrameId = null;
+        }
+        this.pendingPointerEvent = null;
+        this.cachedCanvasRect = null;
+        document.removeEventListener(
+            "visibilitychange",
+            this.handleVisibilityChange,
+        );
         this.clearHover();
         this.hideTooltip();
 
@@ -841,11 +917,17 @@ export class GlobeRenderingContext {
 
         const elapsedSeconds = this.clock.elapsedTime;
 
-        this.signalArcs.update(deltaSeconds, this.reducedMotion);
+        if (this.signalArcs.group.visible) {
+            this.signalArcs.update(deltaSeconds, this.reducedMotion);
+        }
 
-        this.spotDensity.update(deltaSeconds, this.reducedMotion);
+        if (this.spotDensity.group.visible) {
+            this.spotDensity.update(deltaSeconds, this.reducedMotion);
+        }
 
-        this.predictionPaths.update(deltaSeconds, this.reducedMotion);
+        if (this.predictionPaths.group.visible) {
+            this.predictionPaths.update(deltaSeconds, this.reducedMotion);
+        }
 
         this.solarUpdateAccumulator += deltaSeconds;
 
@@ -855,7 +937,9 @@ export class GlobeRenderingContext {
             this.solarUpdateAccumulator = 0;
         }
 
-        this.anomalies.update(elapsedSeconds, this.reducedMotion);
+        if (this.anomalies.group.visible) {
+            this.anomalies.update(elapsedSeconds, this.reducedMotion);
+        }
 
         this.controls.update();
 

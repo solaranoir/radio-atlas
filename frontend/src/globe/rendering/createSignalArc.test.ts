@@ -157,4 +157,30 @@ describe("updateSignalArc", () => {
     arc.geometry.dispose();
     arc.material.dispose();
   });
+
+  it("reuses BufferGeometry when endpoints are unchanged and only strength changes", () => {
+    const arc = createSignalArc({
+      ...signalPath,
+      strength: 0.2,
+    });
+    const originalGeometry = arc.geometry;
+
+    updateSignalArc(arc, {
+      ...signalPath,
+      strength: 0.85,
+    });
+
+    expect(arc.geometry).toBe(originalGeometry);
+
+    updateSignalArc(arc, {
+      ...signalPath,
+      target: { latitude: 35.6762, longitude: 139.6503 },
+      strength: 0.85,
+    });
+
+    expect(arc.geometry).not.toBe(originalGeometry);
+
+    arc.geometry.dispose();
+    arc.material.dispose();
+  });
 });

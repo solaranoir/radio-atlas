@@ -23,6 +23,16 @@ import { InformationPanel } from "./InformationPanel";
 import { LayerControls } from "./LayerControls";
 import { MotionPreferenceControl } from "./MotionPreferenceControl";
 
+function logPerformanceSnapshotInDev(
+    snapshot: RenderingPerformanceSnapshot,
+): void {
+    if (!import.meta.env.DEV) {
+        return;
+    }
+
+    console.table(snapshot);
+}
+
 export function GlobeRenderer() {
     const containerRef = useRef<HTMLDivElement | null>(null);
 
@@ -141,16 +151,6 @@ export function GlobeRenderer() {
         [filteredObservations],
     );
 
-    const handlePerformanceSnapshot = (
-        snapshot: RenderingPerformanceSnapshot,
-    ): void => {
-        if (!import.meta.env.DEV) {
-            return;
-        }
-
-        console.table(snapshot);
-    };
-
     const {
         resetCamera,
         setLayerVisible,
@@ -166,7 +166,7 @@ export function GlobeRenderer() {
         selection,
         setSelection,
         setCamera,
-        handlePerformanceSnapshot,
+        logPerformanceSnapshotInDev,
         reducedMotion,
     );
 

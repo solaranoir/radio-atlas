@@ -33,7 +33,7 @@ export function StatisticsDashboard() {
     const resolution = query.resolution;
     const step = resolution === "hour" ? HOUR_MS : 24 * HOUR_MS;
     const times = useMemo(() => bucketTimes(query.start_time, query.end_time, step), [query.start_time, query.end_time, step]);
-    const summary = bandSummary(data.bands.data ?? []);
+    const summary = useMemo(() => bandSummary(data.bands.data ?? []), [data.bands.data]);
     const scope = [filters.band ?? "all bands", filters.mode ?? "all modes"].join(", ");
     const lastBucket = Date.parse(query.end_time) - step;
     const rangeLabel = `${formatBucket(Date.parse(query.start_time), resolution)} to ${formatBucket(lastBucket, resolution)}`;

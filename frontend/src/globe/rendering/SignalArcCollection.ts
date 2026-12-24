@@ -21,12 +21,15 @@ export class SignalArcCollection {
     SignalArc
   >();
 
+  getArc(id: string): SignalArc | undefined {
+    return this.arcs.get(id);
+  }
+
   setPaths(paths: SignalPath[]): void {
-    const incomingIds = new Set(
-      paths.map((path) => path.id),
-    );
+    const incomingIds = new Set<string>();
 
     for (const path of paths) {
+      incomingIds.add(path.id);
       const existingArc = this.arcs.get(path.id);
 
       if (existingArc !== undefined) {

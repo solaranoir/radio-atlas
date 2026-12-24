@@ -1,3 +1,4 @@
+import { memo, useCallback, useMemo } from "react";
 import type { BandStatistics, StatisticsResolution } from "../api/statistics";
 import type { Resource } from "./useStatistics";
 import { bandActivitySeries, bandTotals, type BandTotal } from "./aggregate";
@@ -14,13 +15,31 @@ interface BandSectionsProps {
     scope: string;
 }
 
-export function BandSections({ bands, times, resolution, scope }: BandSectionsProps) {
-    const rows = bands.data ?? [];
-    const series = bandActivitySeries(rows, times);
-    const totals = bandTotals(rows);
+const EMPTY_BANDS: BandStatistics[] = [];
+
+export const BandSections = memo(function BandSections({ bands, times, resolution, scope }: BandSectionsProps) {
+    const rows = bands.data ?? EMPTY_BANDS;
+    const series = useMemo(() => bandActivitySeries(rows, times), [rows, times]);
+    const totals = useMemo(() => bandTotals(rows), [rows]);
     const empty = bands.data === null ? "" : rows.length ? null : `No band activity in this range (${scope}).`;
     const perBucket = resolution === "hour" ? "per hour" : "per day";
-    const formatTime = (time: number) => formatBucket(time, resolution);
+    const formatTime = useCallback((time: number) => formatBucket(time, resolution), [resolution]);
+    const lineSeries = useMemo(
+        () => series.map((item) => ({ key: item.key, label: item.label, color: bandColor(item.key), values: item.points.map((point) => point.value) })),
+        [series],
+    );
+    const barRows = useMemo(
+        () => totals.map((total) => ({
+            key: total.band,
+            label: total.band,
+            segments: [{ key: "observations", label: "Observations", value: total.observations, color: bandColor(total.band) }],
+            details: [
+                { key: "share", label: "Share of observations", value: `${Math.round(total.share * 100)}%` },
+                { key: "snr", label: "Average SNR", value: formatSnr(total.averageSnrDb) },
+            ],
+        })),
+        [totals],
+    );
 
     return (
         <>
@@ -56,7 +75,7 @@ export function BandSections({ bands, times, resolution, scope }: BandSectionsPr
                 <LineChart
                     label={`Observations ${perBucket} by band`}
                     times={times}
-                    series={series.map((item) => ({ key: item.key, label: item.label, color: bandColor(item.key), values: item.points.map((point) => point.value) }))}
+                    series={lineSeries}
                     formatTime={formatTime}
                     formatValue={formatCount}
                 />
@@ -88,17 +107,9 @@ export function BandSections({ bands, times, resolution, scope }: BandSectionsPr
                     label="Observations by band"
                     formatValue={formatCount}
                     labelWidth={56}
-                    rows={totals.map((total) => ({
-                        key: total.band,
-                        label: total.band,
-                        segments: [{ key: "observations", label: "Observations", value: total.observations, color: bandColor(total.band) }],
-                        details: [
-                            { key: "share", label: "Share of observations", value: `${Math.round(total.share * 100)}%` },
-                            { key: "snr", label: "Average SNR", value: formatSnr(total.averageSnrDb) },
-                        ],
-                    }))}
+                    rows={barRows}
                 />
             </ChartCard>
         </>
     );
-}
+});

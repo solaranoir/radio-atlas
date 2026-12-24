@@ -42,7 +42,9 @@ export function useGlobeRenderer(
         [],
     );
 
+    const onSelectionChangeRef = useRef(onSelectionChange);
     useEffect(() => {
+        onSelectionChangeRef.current = onSelectionChange;
         renderingContextRef.current?.setSelectionChangeHandler(
             onSelectionChange ?? null,
         );
@@ -74,7 +76,9 @@ export function useGlobeRenderer(
 
         renderingContextRef.current = renderingContext;
 
-        renderingContext.setSelectionChangeHandler(onSelectionChange ?? null);
+        renderingContext.setSelectionChangeHandler(
+            onSelectionChangeRef.current ?? null,
+        );
 
         for (const [id, visible] of Object.entries(
             layerVisibilityRef.current,
@@ -86,9 +90,16 @@ export function useGlobeRenderer(
 
         renderingContext.start();
 
-        const resizeObserver = new ResizeObserver(() => {
+        const resizeObserver = new ResizeObserver((entries) => {
+            const entry = entries[0];
+            if (entry) {
+                renderingContext.resize(
+                    entry.contentRect.width,
+                    entry.contentRect.height,
+                );
+                return;
+            }
             const { width, height } = container.getBoundingClientRect();
-
             renderingContext.resize(width, height);
         });
 
@@ -100,7 +111,7 @@ export function useGlobeRenderer(
 
             renderingContextRef.current = null;
         };
-    }, [containerRef, onSelectionChange]);
+    }, [containerRef]);
 
     useEffect(() => {
         renderingContextRef.current?.setReducedMotion(reducedMotion);
@@ -124,31 +135,31 @@ export function useGlobeRenderer(
         );
     }, [observationVisualization]);
 
-    const resetCamera = (): void => {
+    const resetCamera = useCallback((): void => {
         renderingContextRef.current?.resetCamera();
-    };
+    }, []);
 
-    const rotateCamera = (
-        horizontalRadians: number,
-        verticalRadians: number,
-    ): void => {
-        renderingContextRef.current?.rotateCamera(
-            horizontalRadians,
-            verticalRadians,
-        );
-    };
+    const rotateCamera = useCallback(
+        (horizontalRadians: number, verticalRadians: number): void => {
+            renderingContextRef.current?.rotateCamera(
+                horizontalRadians,
+                verticalRadians,
+            );
+        },
+        [],
+    );
 
-    const zoomCamera = (scale: number): void => {
+    const zoomCamera = useCallback((scale: number): void => {
         renderingContextRef.current?.zoomCamera(scale);
-    };
+    }, []);
 
-    const selectAtViewportCenter = (): void => {
+    const selectAtViewportCenter = useCallback((): void => {
         renderingContextRef.current?.selectAtViewportCenter();
-    };
+    }, []);
 
-    const clearCurrentSelection = (): void => {
+    const clearCurrentSelection = useCallback((): void => {
         renderingContextRef.current?.clearCurrentSelection();
-    };
+    }, []);
 
     return {
         resetCamera,
