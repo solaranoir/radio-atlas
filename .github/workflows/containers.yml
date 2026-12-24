@@ -142,10 +142,17 @@ jobs:
           python -m scripts.verify_container_stack \
             --frontend-url http://127.0.0.1:8080 \
             --expected-sha "${{ github.sha }}"
-          if docker compose --env-file ../.env.ci -f ../docker-compose.prod.yml port db 5432 2>/dev/null | grep -q ":"; then
-            echo "ERROR: db port 5432 must not be published on the host" >&2
-            exit 1
-          fi
+          DB_CID=$(docker compose --env-file ../.env.ci -f ../docker-compose.prod.yml ps -q db)
+          docker inspect "${DB_CID}" | python3 -c "
+          import json, sys
+          info = json.load(sys.stdin)[0]
+          bindings = info.get('HostConfig', {}).get('PortBindings') or {}
+          ports = info.get('NetworkSettings', {}).get('Ports') or {}
+          published = {k: v for k, v in ports.items() if v}
+          print('db HostConfig.PortBindings:', bindings)
+          print('db published NetworkSettings.Ports:', published)
+          assert not bindings and not published, f'db must not publish host ports: {bindings=} {published=}'
+          "
           echo "Confirmed db has zero host-published ports."
 
       - name: Verify Postgres volume persistence across container restarts
