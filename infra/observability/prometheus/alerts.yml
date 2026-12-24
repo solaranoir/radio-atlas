@@ -1,0 +1,224 @@
+# Prometheus alerting rules for SolaraSphere: Radio Atlas (Phase 5 Story 2.5).
+#
+# Thresholds align with backend/app/observability/alerts.py and docs/observability/Alerting.md.
+
+groups:
+  - name: radio_atlas_api
+    interval: 30s
+    rules:
+      - alert: RadioAtlasAPIDown
+        expr: up{job="radio-atlas-api"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          service: radio-atlas-api
+        annotations:
+          summary: "Radio Atlas API scrape target is down"
+          description: "Prometheus cannot scrape radio-atlas-api /metrics for more than 2 minutes."
+          runbook: "docs/observability/Alerting.md#radioatlasapidown"
+
+      - alert: RadioAtlasAPIErrorRateWarning
+        expr: |
+          (
+            sum(rate(radio_atlas_http_requests_total{status_class="5xx"}[5m]))
+            /
+            clamp_min(sum(rate(radio_atlas_http_requests_total[5m])), 1e-9)
+          ) >= 0.01
+          and sum(increase(radio_atlas_http_requests_total[5m])) >= 20
+        for: 5m
+        labels:
+          severity: warning
+          service: radio-atlas-api
+        annotations:
+          summary: "Radio Atlas API 5xx error rate exceeded 1%"
+          description: "API 5xx error rate has stayed at or above 1% for 5 minutes (current: {{ $value | humanizePercentage }})."
+          runbook: "docs/observability/Alerting.md#radioatlasapierrorrate"
+
+      - alert: RadioAtlasAPIErrorRateCritical
+        expr: |
+          (
+            sum(rate(radio_atlas_http_requests_total{status_class="5xx"}[5m]))
+            /
+            clamp_min(sum(rate(radio_atlas_http_requests_total[5m])), 1e-9)
+          ) >= 0.05
+          and sum(increase(radio_atlas_http_requests_total[5m])) >= 20
+        for: 5m
+        labels:
+          severity: critical
+          service: radio-atlas-api
+        annotations:
+          summary: "Radio Atlas API 5xx error rate spike exceeded 5%"
+          description: "API 5xx error rate has stayed at or above 5% for 5 minutes (current: {{ $value | humanizePercentage }})."
+          runbook: "docs/observability/Alerting.md#radioatlasapierrorrate"
+
+      - alert: RadioAtlasAPIHighLatencyP95
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (le) (rate(radio_atlas_http_request_duration_seconds_bucket[5m]))
+          ) >= 2.0
+          and sum(increase(radio_atlas_http_requests_total[5m])) >= 20
+        for: 5m
+        labels:
+          severity: warning
+          service: radio-atlas-api
+        annotations:
+          summary: "Radio Atlas API p95 latency exceeded 2 seconds"
+          description: "API p95 request latency has been >= 2.0s for 5 minutes (current: {{ $value | humanizeDuration }})."
+          runbook: "docs/observability/Alerting.md#radioatlasapihighlatencyp95"
+
+  - name: radio_atlas_ingestion
+    interval: 30s
+    rules:
+      - alert: RadioAtlasSpotStorageGuardPaused
+        expr: max(radio_atlas_storage_guard_paused) == 1
+        for: 2m
+        labels:
+          severity: critical
+          service: radio-atlas-ingestion
+        annotations:
+          summary: "SpotStorageGuard has paused raw spot writes"
+          description: "Database reached RADIO_ATLAS_SPOT_STORAGE_LIMIT_GB; raw spot storage is paused until an operator frees space."
+          runbook: "docs/deployment/Render.md#if-the-disk-fills"
+
+      - alert: RadioAtlasIngestionFailureSpike
+        expr: sum by (provider) (increase(radio_atlas_ingestion_records_total{outcome="failed"}[5m])) > 0
+        for: 5m
+        labels:
+          severity: critical
+          service: radio-atlas-ingestion
+        annotations:
+          summary: "Ingestion provider {{ $labels.provider }} is failing"
+          description: "Provider {{ $labels.provider }} recorded ingestion failures continuously over the last 5 minutes."
+          runbook: "docs/observability/Alerting.md#radioatlasingestionfailurespike"
+
+      - alert: RadioAtlasJobConsecutiveFailuresWarning
+        expr: radio_atlas_job_consecutive_failures >= 2
+        for: 1m
+        labels:
+          severity: warning
+          service: radio-atlas-ingestion
+        annotations:
+          summary: "Scheduled job {{ $labels.job }} failed 2+ times in a row"
+          description: "Worker job {{ $labels.job }} has {{ $value }} consecutive failures."
+          runbook: "docs/observability/Alerting.md#radioatlasjobconsecutivefailures"
+
+      - alert: RadioAtlasJobConsecutiveFailuresCritical
+        expr: radio_atlas_job_consecutive_failures >= 3
+        for: 1m
+        labels:
+          severity: critical
+          service: radio-atlas-ingestion
+        annotations:
+          summary: "Scheduled job {{ $labels.job }} failed 3+ times in a row"
+          description: "Worker job {{ $labels.job }} has {{ $value }} consecutive failures; rollups or retention may be falling behind."
+          runbook: "docs/observability/Alerting.md#radioatlasjobconsecutivefailures"
+
+      - alert: RadioAtlasAggregationJobSlow
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (le, job) (rate(radio_atlas_job_duration_seconds_bucket{job="aggregation.daily"}[24h]))
+          ) >= 5400
+        for: 5m
+        labels:
+          severity: warning
+          service: radio-atlas-ingestion
+        annotations:
+          summary: "Daily aggregation job exceeded 90-minute slow-run threshold"
+          description: "aggregation.daily p95 duration is >= 5400s (90 minutes)."
+          runbook: "backend/docs/architecture/Job_Logging.md"
+
+  - name: radio_atlas_ai
+    interval: 30s
+    rules:
+      - alert: RadioAtlasAIProviderDegradation
+        expr: |
+          (
+            sum by (provider) (increase(radio_atlas_ai_requests_total{outcome="provider_unavailable"}[10m]))
+            /
+            clamp_min(sum by (provider) (increase(radio_atlas_ai_requests_total[10m])), 1e-9)
+          ) >= 0.20
+          and sum by (provider) (increase(radio_atlas_ai_requests_total[10m])) >= 3
+        for: 2m
+        labels:
+          severity: critical
+          service: radio-atlas-api
+        annotations:
+          summary: "AI provider {{ $labels.provider }} degradation detected"
+          description: "At least 20% of AI requests to {{ $labels.provider }} failed with provider_unavailable over the last 10 minutes."
+          runbook: "docs/observability/Alerting.md#radioatlasaiproviderdegradation"
+
+      - alert: RadioAtlasAIDailyBudgetWarning
+        expr: max by (provider) (radio_atlas_ai_budget_ratio) >= 0.80
+        for: 5m
+        labels:
+          severity: warning
+          service: radio-atlas-api
+        annotations:
+          summary: "AI daily budget utilization reached 80% for {{ $labels.provider }}"
+          description: "Daily UTC AI spend has reached {{ $value | humanizePercentage }} of the configured cap (ADR-011)."
+          runbook: "docs/observability/Alerting.md#radioatlasaibudget"
+
+      - alert: RadioAtlasAIDailyBudgetExhausted
+        expr: sum by (provider) (increase(radio_atlas_ai_requests_total{outcome="budget_exhausted"}[15m])) > 0
+        for: 1m
+        labels:
+          severity: critical
+          service: radio-atlas-api
+        annotations:
+          summary: "AI daily budget exhausted for {{ $labels.provider }}"
+          description: "GuardedModel refused at least one call because the UTC daily budget cap was reached."
+          runbook: "docs/observability/Alerting.md#radioatlasaibudget"
+
+      - alert: RadioAtlasAIOutputRejectionSpike
+        expr: |
+          (
+            sum by (provider) (increase(radio_atlas_ai_requests_total{outcome="output_rejected"}[15m]))
+            /
+            clamp_min(sum by (provider) (increase(radio_atlas_ai_requests_total[15m])), 1e-9)
+          ) >= 0.30
+          and sum by (provider) (increase(radio_atlas_ai_requests_total[15m])) >= 5
+        for: 5m
+        labels:
+          severity: warning
+          service: radio-atlas-api
+        annotations:
+          summary: "Elevated AI safety/grounding rejection rate for {{ $labels.provider }}"
+          description: "At least 30% of AI completions failed validation or safety checks over the last 15 minutes."
+          runbook: "docs/observability/Alerting.md#radioatlasaiproviderdegradation"
+
+  - name: radio_atlas_frontend
+    interval: 1m
+    rules:
+      - alert: RadioAtlasFrontendLCPDegraded
+        expr: |
+          histogram_quantile(
+            0.75,
+            sum by (le) (rate(radio_atlas_frontend_web_vital_ms_bucket{metric="LCP"}[15m]))
+          ) >= 4000
+          and sum(increase(radio_atlas_frontend_rum_events_total{kind="web_vital"}[15m])) >= 10
+        for: 15m
+        labels:
+          severity: warning
+          service: radio-atlas-frontend
+        annotations:
+          summary: "Frontend LCP p75 exceeded 4,000 ms"
+          description: "Observed Largest Contentful Paint p75 has exceeded the Web Vitals poor threshold (4s) for 15 minutes."
+          runbook: "docs/observability/Alerting.md#radioatlasfrontendperformance"
+
+      - alert: RadioAtlasFrontendLowGlobeFPS
+        expr: |
+          histogram_quantile(
+            0.50,
+            sum by (le) (rate(radio_atlas_frontend_globe_fps_bucket{view="globe"}[15m]))
+          ) < 24
+          and sum(increase(radio_atlas_frontend_rum_events_total{kind="fps", view="globe"}[15m])) >= 10
+        for: 15m
+        labels:
+          severity: warning
+          service: radio-atlas-frontend
+        annotations:
+          summary: "Frontend globe median FPS dropped below 24"
+          description: "Observed median globe rendering frame rate fell below 24 FPS for 15 minutes."
+          runbook: "docs/observability/Alerting.md#radioatlasfrontendperformance"
