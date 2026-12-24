@@ -57,6 +57,24 @@ services:
       retries: 10
       start_period: 10s
 
+  tempo:
+    image: grafana/tempo:2.7.1
+    restart: unless-stopped
+    command: ["-config.file=/etc/tempo/tempo-config.yml"]
+    ports:
+      - "${TEMPO_HTTP_PORT:-3200}:3200"
+      - "${OTLP_HTTP_PORT:-4318}:4318"
+    volumes:
+      - ./infra/observability/tempo/tempo-config.yml:/etc/tempo/tempo-config.yml:ro
+      - tempo_data:/var/tempo
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3200/ready | grep -q ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
 volumes:
   loki_data:
   prometheus_data:
+  tempo_data:

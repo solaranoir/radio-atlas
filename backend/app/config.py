@@ -81,6 +81,12 @@ class Settings(BaseSettings):
     radio_atlas_rum_enabled: bool = True
     # Optional worker Prometheus scrape port (0 disables; Render workers expose no HTTP port).
     radio_atlas_worker_metrics_port: int = Field(default=0, ge=0, le=65535)
+    # Phase 5 Story 2.3 OpenTelemetry distributed tracing (ADR-012).
+    # Generates trace_id/span_id locally for log correlation; OTLP export runs only
+    # when OTEL_EXPORTER_OTLP_ENDPOINT is configured.
+    radio_atlas_tracing_enabled: bool = True
+    otel_exporter_otlp_endpoint: str = ""
+    radio_atlas_tracing_sample_rate: float = Field(default=1.0, ge=0.0, le=1.0)
     radio_atlas_database_url: str
     # Replay sessions idle this long are deleted by the worker (hourly).
     radio_atlas_replay_session_ttl_seconds: int = Field(default=86400, gt=0)

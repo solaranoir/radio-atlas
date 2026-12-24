@@ -26,6 +26,7 @@ from app.api.middleware import (
     metrics_middleware,
     replay_metrics_middleware,
     request_id_middleware,
+    tracing_middleware,
 )
 from app.api.router import api_router
 from app.api.routes.health import router as health_router
@@ -33,6 +34,7 @@ from app.api.routes.observability import metrics_router
 from app.config import get_settings
 from app.ingestion.runtime import run_ingestion_runtime
 from app.logging.logger import configure_logging
+from app.observability.tracing import configure_tracing
 
 
 @asynccontextmanager
@@ -69,10 +71,18 @@ async def lifespan(
 
 def create_app() -> FastAPI:
     settings = get_settings()
+    service_name = settings.radio_atlas_service_name or "radio-atlas-api"
     configure_logging(
         level=settings.radio_atlas_log_level,
-        service=settings.radio_atlas_service_name or "radio-atlas-api",
+        service=service_name,
         env=settings.radio_atlas_env,
+    )
+    configure_tracing(
+        service=service_name,
+        env=settings.radio_atlas_env,
+        enabled=settings.radio_atlas_tracing_enabled,
+        otlp_endpoint=settings.otel_exporter_otlp_endpoint or None,
+        sample_rate=settings.radio_atlas_tracing_sample_rate,
     )
 
     app = FastAPI(
@@ -93,6 +103,7 @@ def create_app() -> FastAPI:
     app.middleware("http")(ai_usage_middleware)
     app.middleware("http")(metrics_middleware)
     app.middleware("http")(request_id_middleware)
+    app.middleware("http")(tracing_middleware)
 
     app.add_exception_handler(
         APIError,

@@ -4,12 +4,18 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 
 from fastapi import Request, Response
+from opentelemetry.trace import SpanKind, Status, StatusCode
 
 from app.ai.guard.usage import Usage, UsageRecorder
 from app.config import get_settings
 from app.logging.context import log_context
 from app.logging.logger import get_logger
 from app.observability.metrics import HTTP_REQUESTS_IN_FLIGHT, record_http_request
+from app.observability.tracing import (
+    extract_trace_context,
+    inject_trace_headers,
+    start_span,
+)
 from app.replay.monitoring import replay_monitor
 
 logger = get_logger(__name__)
@@ -23,6 +29,42 @@ def _route_template(request: Request) -> str:
     route = request.scope.get("route")
     path = getattr(route, "path", None)
     return path if isinstance(path, str) else "unmatched"
+
+
+async def tracing_middleware(
+    request: Request,
+    call_next: Callable[[Request], Awaitable[Response]],
+) -> Response:
+    """Trace incoming HTTP requests and propagate W3C traceparent headers."""
+
+    if request.url.path == _METRICS_PATH or not get_settings().radio_atlas_tracing_enabled:
+        return await call_next(request)
+
+    method = request.method.upper()
+    parent_context = extract_trace_context(request.headers)
+    with start_span(
+        f"{method} {request.url.path}",
+        tracer_name="radio_atlas.api",
+        kind=SpanKind.SERVER,
+        attributes={
+            "http.request.method": method,
+            "url.path": request.url.path,
+        },
+        context=parent_context,
+    ) as span:
+        response = await call_next(request)
+        route = _route_template(request)
+        span.update_name(f"{method} {route}")
+        span.set_attribute("http.route", route)
+        span.set_attribute("http.response.status_code", response.status_code)
+        request_id = getattr(request.state, "request_id", None)
+        if isinstance(request_id, str) and request_id:
+            span.set_attribute("radio_atlas.request_id", request_id)
+        if response.status_code >= 500:
+            span.set_status(Status(StatusCode.ERROR, f"HTTP {response.status_code}"))
+        for header, value in inject_trace_headers().items():
+            response.headers[header] = value
+        return response
 
 
 async def metrics_middleware(

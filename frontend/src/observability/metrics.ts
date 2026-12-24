@@ -10,6 +10,8 @@
  * into UI code paths.
  */
 
+import { withTraceHeaders } from "./tracing";
+
 export type FrontendView = "globe" | "statistics" | "forecasts" | "other";
 export type WebVitalMsName = "LCP" | "INP" | "FCP" | "TTFB";
 export type FrontendApiGroup =
@@ -168,7 +170,7 @@ export class FrontendMetricsCollector {
       if (typeof fetch === "function") {
         void fetch(this.endpointUrl, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: withTraceHeaders({ "Content-Type": "application/json" }),
           body,
           keepalive: true,
         }).catch(() => undefined);
