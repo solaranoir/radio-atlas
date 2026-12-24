@@ -7,10 +7,12 @@ from datetime import UTC, datetime
 from app.analytics.aggregation.live import LiveRollups
 from app.analytics.aggregation.runtime import run_aggregation_runtime
 from app.config import get_settings
+from app.infrastructure.database.session import create_session
 from app.ingestion.retention import run_retention_runtime
 from app.ingestion.runtime import run_ingestion_runtime
 from app.logging.logger import configure_logging
 from app.replay.session.expiry import run_replay_cleanup_runtime
+from app.sentinel.recorder import BoundedSentinelRecorder
 
 
 async def run_worker() -> None:
@@ -28,15 +30,41 @@ async def run_worker() -> None:
                 if settings.radio_atlas_live_rollups_enabled
                 else None
             )
+            # Feature-flagged Sentinel telemetry recorder (P2 ATLAS-101); default off.
+            sentinel_recorder = (
+                BoundedSentinelRecorder(create_session)
+                if settings.radio_atlas_sentinel_collection_enabled is True
+                else None
+            )
             # Rollups and retention take turns: never two heavy scans at once.
             heavy_jobs = asyncio.Lock()
-            workers = [
-                tasks.create_task(run_ingestion_runtime(live_rollups)),
-                tasks.create_task(run_aggregation_runtime(live_rollups, heavy_jobs=heavy_jobs)),
-                tasks.create_task(
-                    run_replay_cleanup_runtime(settings.radio_atlas_replay_session_ttl_seconds)
-                ),
-            ]
+            if sentinel_recorder is not None:
+                ingestion_task = tasks.create_task(
+                    run_ingestion_runtime(live_rollups, sentinel_recorder=sentinel_recorder)
+                )
+                aggregation_task = tasks.create_task(
+                    run_aggregation_runtime(
+                        live_rollups,
+                        heavy_jobs=heavy_jobs,
+                        sentinel_recorder=sentinel_recorder,
+                    )
+                )
+                workers = [
+                    ingestion_task,
+                    aggregation_task,
+                    tasks.create_task(sentinel_recorder.run()),
+                    tasks.create_task(
+                        run_replay_cleanup_runtime(settings.radio_atlas_replay_session_ttl_seconds)
+                    ),
+                ]
+            else:
+                workers = [
+                    tasks.create_task(run_ingestion_runtime(live_rollups)),
+                    tasks.create_task(run_aggregation_runtime(live_rollups, heavy_jobs=heavy_jobs)),
+                    tasks.create_task(
+                        run_replay_cleanup_runtime(settings.radio_atlas_replay_session_ttl_seconds)
+                    ),
+                ]
             retention_days = settings.radio_atlas_spot_retention_days
             if retention_days > 0:
                 workers.append(

@@ -30,6 +30,8 @@ from app.config import get_settings
 from app.infrastructure.database.session import create_session
 from app.logging.jobs import job_run
 from app.logging.logger import get_logger
+from app.sentinel.mapper import map_rollup_heartbeat
+from app.sentinel.recorder import SentinelRecorder
 
 logger = get_logger(__name__)
 
@@ -53,14 +55,14 @@ def _run_refresh(
     refresh: Callable[..., AggregationCounts],
     *,
     job_name: str,
-) -> None:
+) -> tuple[bool, float, str | None]:
     """Run one refresh in its own session; a failure is logged, never raised.
 
     Aggregation is idempotent and the next scheduled run re-covers the same
     lookback window, so a failed run must not take down the worker (which
     would also stop ingestion running beside it).
     """
-
+    started = time.monotonic()
     with create_session() as session:
         try:
             with job_run(
@@ -69,7 +71,6 @@ def _run_refresh(
                 operation="aggregation",
                 retry_in_seconds=_INTERVALS[job_name],
             ) as run:
-                started = time.monotonic()
                 counts = refresh(session, now=datetime.now(UTC))
                 run.record(**counts.as_log_fields())
                 session.commit()
@@ -80,9 +81,11 @@ def _run_refresh(
                         f"took {elapsed / 60:.0f} min, over the {limit / 60:.0f} min "
                         "slow-run threshold; see issue #128"
                     )
-        except Exception:
+            return True, round((time.monotonic() - started) * 1000.0, 2), None
+        except Exception as exc:
             # job_run has logged the failure.
             session.rollback()
+            return False, round((time.monotonic() - started) * 1000.0, 2), str(exc)
 
 
 def _hourly(
@@ -201,27 +204,61 @@ def flush_live_rollups(live_rollups: LiveRollups, *, now: datetime | None = None
 
 
 async def run_live_rollup_flushes(
-    live_rollups: LiveRollups, *, interval_seconds: float = LIVE_FLUSH_INTERVAL_SECONDS
+    live_rollups: LiveRollups,
+    *,
+    interval_seconds: float = LIVE_FLUSH_INTERVAL_SECONDS,
+    sentinel_recorder: SentinelRecorder | None = None,
 ) -> None:
     while True:
         await asyncio.sleep(interval_seconds)
+        started = time.monotonic()
         # Blocking SQL; keep it off the event loop that serves MQTT intake.
         await asyncio.to_thread(flush_live_rollups, live_rollups)
+        if sentinel_recorder is not None:
+            sentinel_recorder.emit(
+                map_rollup_heartbeat(
+                    succeeded=True,
+                    job_name="aggregation.live_hourly",
+                    latency_ms=round((time.monotonic() - started) * 1000.0, 2),
+                )
+            )
 
 
-async def run_hourly_job(live_rollups: LiveRollups | None = None) -> None:
+async def run_hourly_job(
+    live_rollups: LiveRollups | None = None,
+    *,
+    sentinel_recorder: SentinelRecorder | None = None,
+) -> None:
     # Aggregation is blocking SQL that can run for minutes on busy hours; keep
     # it off the event loop so MQTT intake is not starved meanwhile.
-    await asyncio.to_thread(
+    succeeded, latency_ms, error = await asyncio.to_thread(
         _run_refresh, partial(_hourly, live_rollups=live_rollups), job_name="hourly"
     )
+    if sentinel_recorder is not None:
+        sentinel_recorder.emit(
+            map_rollup_heartbeat(
+                succeeded=succeeded,
+                job_name="aggregation.hourly",
+                latency_ms=latency_ms,
+                error=error,
+            )
+        )
     await asyncio.to_thread(run_station_top_backfill)
     if get_settings().radio_atlas_anomalies_enabled:
         await asyncio.to_thread(run_anomaly_scoring, "hour")
 
 
-async def run_daily_job() -> None:
-    await asyncio.to_thread(_run_refresh, _daily, job_name="daily")
+async def run_daily_job(*, sentinel_recorder: SentinelRecorder | None = None) -> None:
+    succeeded, latency_ms, error = await asyncio.to_thread(_run_refresh, _daily, job_name="daily")
+    if sentinel_recorder is not None:
+        sentinel_recorder.emit(
+            map_rollup_heartbeat(
+                succeeded=succeeded,
+                job_name="aggregation.daily",
+                latency_ms=latency_ms,
+                error=error,
+            )
+        )
     settings = get_settings()
     # Score yesterday before refreshing baselines: the stored set is then
     # still as of yesterday or earlier, so yesterday is never in its own cohort.
@@ -233,7 +270,10 @@ async def run_daily_job() -> None:
 
 
 async def run_aggregation_runtime(
-    live_rollups: LiveRollups | None = None, *, heavy_jobs: asyncio.Lock | None = None
+    live_rollups: LiveRollups | None = None,
+    *,
+    heavy_jobs: asyncio.Lock | None = None,
+    sentinel_recorder: SentinelRecorder | None = None,
 ) -> None:
     """Live flushes every minute; hourly and daily rollups at fixed times.
 
@@ -244,11 +284,26 @@ async def run_aggregation_runtime(
     heavy_jobs = heavy_jobs or asyncio.Lock()
     async with asyncio.TaskGroup() as tasks:
         if live_rollups is not None:
-            tasks.create_task(run_live_rollup_flushes(live_rollups))
+            if sentinel_recorder is not None:
+                tasks.create_task(
+                    run_live_rollup_flushes(live_rollups, sentinel_recorder=sentinel_recorder)
+                )
+            else:
+                tasks.create_task(run_live_rollup_flushes(live_rollups))
+        hourly_job = (
+            partial(run_hourly_job, live_rollups, sentinel_recorder=sentinel_recorder)
+            if sentinel_recorder is not None
+            else partial(run_hourly_job, live_rollups)
+        )
+        daily_job = (
+            partial(run_daily_job, sentinel_recorder=sentinel_recorder)
+            if sentinel_recorder is not None
+            else run_daily_job
+        )
         tasks.create_task(
             run_aggregation_schedules(
-                partial(run_hourly_job, live_rollups),
-                run_daily_job,
+                hourly_job,
+                daily_job,
                 heavy_jobs=heavy_jobs,
             )
         )

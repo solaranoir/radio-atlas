@@ -1,6 +1,7 @@
 import asyncio
 from collections import OrderedDict
 from contextlib import suppress
+from datetime import datetime
 from time import perf_counter
 
 from sqlalchemy.orm import Session
@@ -14,6 +15,8 @@ from app.logging.logger import get_logger
 from app.observations.deduplication import observation_key
 from app.observations.normalizer import normalize_observation
 from app.providers.psk_reporter import PSKReporterProvider
+from app.sentinel.mapper import map_psk_commit, map_psk_transport, map_storage_guard
+from app.sentinel.recorder import SentinelRecorder
 
 logger = get_logger(__name__)
 
@@ -29,6 +32,7 @@ async def run_psk_reporter_ingestion(
     flush_seconds: float = 1.0,
     storage_guard: SpotStorageGuard | None = None,
     live_rollups: LiveRollups | None = None,
+    sentinel_recorder: SentinelRecorder | None = None,
 ) -> None:
     if batch_size < 1 or flush_seconds <= 0:
         raise ValueError("Batch size and flush interval must be positive")
@@ -37,6 +41,7 @@ async def run_psk_reporter_ingestion(
     stream = provider.stream()
     pending = None
     deadline = 0.0
+    last_observation_at: datetime | None = None
 
     def write_batch(items: list[SpotObservation]) -> bool:
         """Store the batch; False if the storage guard dropped it instead."""
@@ -58,6 +63,7 @@ async def run_psk_reporter_ingestion(
         if not batch:
             return
         started = perf_counter()
+        batch_len = len(batch)
         # Shield and join the write on cancellation before closing or reusing its session.
         write = asyncio.create_task(asyncio.to_thread(write_batch, list(batch)))
         try:
@@ -66,21 +72,71 @@ async def run_psk_reporter_ingestion(
             await write
             batch.clear()
             raise
-        except Exception:
+        except Exception as exc:
             batch.clear()
+            if sentinel_recorder is not None:
+                duration_ms = round((perf_counter() - started) * 1000, 2)
+                sentinel_recorder.emit(
+                    map_psk_commit(
+                        committed=False,
+                        last_observation_at=last_observation_at,
+                        batch_size=batch_len,
+                        latency_ms=duration_ms,
+                        error=exc,
+                    )
+                )
             raise
+        duration_ms = round((perf_counter() - started) * 1000, 2)
         if not stored:
             batch.clear()
+            if sentinel_recorder is not None:
+                # Transport stayed healthy while storage guard actively dropped writes.
+                sentinel_recorder.emit(
+                    map_psk_transport(
+                        connected=True,
+                        last_observation_at=last_observation_at,
+                    )
+                )
+                sentinel_recorder.emit(
+                    map_storage_guard(
+                        paused=True,
+                        database_gb=storage_guard.last_database_gb if storage_guard else None,
+                        limit_gb=storage_guard.limit_gb if storage_guard else None,
+                    )
+                )
             return
         logger.info(
             "PSK Reporter batch persisted",
             extra={
-                "record_count": len(batch),
-                "duration_ms": round((perf_counter() - started) * 1000, 2),
+                "record_count": batch_len,
+                "duration_ms": duration_ms,
             },
         )
         batch.clear()
         psk_reporter_health.record_success()
+        if sentinel_recorder is not None:
+            sentinel_recorder.emit(
+                map_psk_transport(
+                    connected=True,
+                    last_observation_at=last_observation_at,
+                )
+            )
+            sentinel_recorder.emit(
+                map_psk_commit(
+                    committed=True,
+                    last_observation_at=last_observation_at,
+                    batch_size=batch_len,
+                    latency_ms=duration_ms,
+                )
+            )
+            if storage_guard is not None:
+                sentinel_recorder.emit(
+                    map_storage_guard(
+                        paused=False,
+                        database_gb=storage_guard.last_database_gb,
+                        limit_gb=storage_guard.limit_gb,
+                    )
+                )
 
     try:
         while True:
@@ -100,6 +156,8 @@ async def run_psk_reporter_ingestion(
             observation = normalize_observation(raw)
             if not isinstance(observation, SpotObservation):
                 raise TypeError("PSK Reporter must emit spot observations")
+            if last_observation_at is None or observation.observed_at > last_observation_at:
+                last_observation_at = observation.observed_at
             key = observation_key(observation)
             if key in seen:
                 continue
@@ -112,7 +170,18 @@ async def run_psk_reporter_ingestion(
             if len(batch) >= batch_size:
                 await flush()
         await flush()
-    except (asyncio.CancelledError, Exception):
+    except asyncio.CancelledError:
+        await flush()
+        raise
+    except Exception as exc:
+        if sentinel_recorder is not None:
+            sentinel_recorder.emit(
+                map_psk_transport(
+                    connected=False,
+                    last_observation_at=last_observation_at,
+                    error=exc,
+                )
+            )
         await flush()
         raise
     finally:

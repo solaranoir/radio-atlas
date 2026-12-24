@@ -39,10 +39,21 @@ class SpotStorageGuard:
         self._clock = clock
         self._checked_at: float | None = None
         self._paused = False
+        self._last_size_bytes: int | None = None
 
     @property
     def paused(self) -> bool:
         return self._paused
+
+    @property
+    def limit_gb(self) -> float:
+        return round(self._limit_bytes / BYTES_PER_GB, 2)
+
+    @property
+    def last_database_gb(self) -> float | None:
+        if self._last_size_bytes is None:
+            return None
+        return round(self._last_size_bytes / BYTES_PER_GB, 2)
 
     def allows_writes(self, session: Session) -> bool:
         if self._limit_bytes <= 0:
@@ -54,6 +65,7 @@ class SpotStorageGuard:
         return not self._paused
 
     def _update(self, size: int) -> None:
+        self._last_size_bytes = size
         paused = size >= self._limit_bytes
         extra = {
             "operation": "storage_guard",
