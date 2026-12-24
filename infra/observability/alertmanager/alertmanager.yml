@@ -1,0 +1,69 @@
+# Alertmanager routing and inhibition configuration for SolaraSphere: Radio Atlas
+# (Phase 5 Story 2.5).
+#
+# Never commit live webhook secrets here. Override receiver webhook URLs via
+# environment-specific deployment configuration or Grafana Cloud contact points.
+
+global:
+  resolve_timeout: 5m
+
+route:
+  group_by: ["alertname", "service", "severity"]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  receiver: default-webhook
+  routes:
+    - matchers:
+        - severity="critical"
+      receiver: critical-webhook
+      group_wait: 15s
+      repeat_interval: 1h
+    - matchers:
+        - severity="warning"
+      receiver: warning-webhook
+      repeat_interval: 6h
+
+inhibit_rules:
+  # Suppress API error/latency alerts while the API scrape target itself is down.
+  - source_matchers:
+      - alertname="RadioAtlasAPIDown"
+    target_matchers:
+      - service="radio-atlas-api"
+      - alertname=~"RadioAtlasAPIErrorRate.*|RadioAtlasAPIHighLatencyP95"
+    equal: ["service"]
+
+  # Suppress warning when the matching critical alert is already firing.
+  - source_matchers:
+      - alertname="RadioAtlasAPIErrorRateCritical"
+    target_matchers:
+      - alertname="RadioAtlasAPIErrorRateWarning"
+    equal: ["service"]
+
+  - source_matchers:
+      - alertname="RadioAtlasJobConsecutiveFailuresCritical"
+    target_matchers:
+      - alertname="RadioAtlasJobConsecutiveFailuresWarning"
+    equal: ["job"]
+
+  - source_matchers:
+      - alertname="RadioAtlasAIDailyBudgetExhausted"
+    target_matchers:
+      - alertname="RadioAtlasAIDailyBudgetWarning"
+    equal: ["provider"]
+
+receivers:
+  - name: default-webhook
+    webhook_configs:
+      - url: "http://host.docker.internal:9999/alerts/default"
+        send_resolved: true
+
+  - name: critical-webhook
+    webhook_configs:
+      - url: "http://host.docker.internal:9999/alerts/critical"
+        send_resolved: true
+
+  - name: warning-webhook
+    webhook_configs:
+      - url: "http://host.docker.internal:9999/alerts/warning"
+        send_resolved: true
