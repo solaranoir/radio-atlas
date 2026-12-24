@@ -22,3 +22,24 @@ function subscribe(onChange: () => void): () => void {
 export function useAppView(): AppView {
     return useSyncExternalStore(subscribe, () => viewForHash(window.location.hash), () => "globe");
 }
+
+const preloaded = new Set<AppView>();
+
+/**
+ * Prefetch a route chunk on hover/focus so switching views feels instant
+ * without downloading non-active routes on initial load.
+ */
+export function preloadView(view: AppView): void {
+    if (preloaded.has(view))
+        return;
+    preloaded.add(view);
+    if (view === "statistics") {
+        void import("./statistics/StatisticsDashboard");
+    }
+    else if (view === "forecasts") {
+        void import("./forecasts/ForecastsView");
+    }
+    else {
+        void import("./globe/components/GlobeRenderer");
+    }
+}

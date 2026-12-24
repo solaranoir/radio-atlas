@@ -85,7 +85,7 @@ it("shows every band by hour, in band order, with unavailable bands explained", 
     expect(screen.getByText(/Next 24 hours from 11:00 UTC · data through 10:00 UTC/)).toBeTruthy();
     expect(requests[0].searchParams.get("mode")).toBe("FT8");
 
-    const activity = screen.getByRole("region", { name: "Expected reports by band" });
+    const activity = await screen.findByRole("region", { name: "Expected reports by band" });
     expect(within(activity).getByRole("list", { name: "Legend" }).textContent).toBe("20m10m");
 });
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from "react";
+import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { formatTimelineTime, formatWindowDuration } from "./presentation";
 import { positionAt, positionFraction, SLIDER_STEPS, timestampMicroseconds, zoomRange } from "./time";
@@ -7,10 +7,15 @@ import { trailingWindow } from "../replay/replayBuffer";
 import { useReplayStore } from "../replay/replayStore";
 import { AnomalyPopover } from "../anomalies/AnomalyPopover";
 import type { DetectedAnomaly } from "../api/anomalies";
-import { StoryPanel } from "../stories/StoryPanel";
 import { activeAt, clusterByPosition, countLabel, dimensionLabel, MARKER_SLOT_PX, severityStyle } from "../anomalies/presentation";
 import { useAnomalyEvents } from "../anomalies/useAnomalyEvents";
 import "./timeline.css";
+
+const StoryPanel = lazy(() =>
+    import("../stories/StoryPanel").then((module) => ({
+        default: module.StoryPanel,
+    })),
+);
 export function TimelineScrubber() {
     const timeline = useTimeline();
     const replayLoading = useReplayStore((state) => state.loading);
@@ -147,9 +152,13 @@ export function TimelineScrubber() {
                     onReplay={() => { chooseMarker(group.start); closeGroup(); }}
                     onExplain={(anomaly) => { setStory({ anomaly, fraction: group.fraction }); setOpenGroup(null); }}/>;
             })()}
-                            {story && <StoryPanel storyKey={story.anomaly.id} request={{ anomaly_id: story.anomaly.id }} title={dimensionLabel(story.anomaly)}
-                                onClose={() => { setStory(null); groupOpener.current?.focus(); }}
-                                onShowTime={(start) => chooseMarker(start)}/>}
+                            {story && (
+                                <Suspense fallback={<p className="timeline__anomaly-status" role="status">Loading explanation…</p>}>
+                                    <StoryPanel storyKey={story.anomaly.id} request={{ anomaly_id: story.anomaly.id }} title={dimensionLabel(story.anomaly)}
+                                        onClose={() => { setStory(null); groupOpener.current?.focus(); }}
+                                        onShowTime={(start) => chooseMarker(start)}/>
+                                </Suspense>
+                            )}
                         </div>
                         <div className="timeline__density" aria-hidden="true">
                             <svg viewBox="0 0 1000 100" preserveAspectRatio="none">

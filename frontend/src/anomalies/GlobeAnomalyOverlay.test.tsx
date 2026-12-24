@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { result } from "../stories/testFixtures";
 import { GlobeAnomalyOverlay, OVERLAY_CHIP_LIMIT } from "./GlobeAnomalyOverlay";
@@ -48,12 +48,10 @@ it("explains an event in a story panel and returns focus to its chip", async () 
     const chip = screen.getByRole("button", { name: /Major\s+10m FT8/ });
     fireEvent.click(chip);
     fireEvent.click(screen.getByRole("button", { name: "Explain this: 10m FT8" }));
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-
+    expect(await screen.findByRole("dialog", { name: "Story: 10m FT8" })).toBeTruthy();
     expect(screen.queryByRole("dialog", { name: "Major anomaly" })).toBeNull();
-    expect(screen.getByRole("dialog", { name: "Story: 10m FT8" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "A geomagnetic storm reshaped 20m FT8 activity" })).toBeTruthy();
     expect(JSON.parse(requests[0])).toEqual({ anomaly_id: "a1", regenerate: false });
-    expect(screen.getByRole("heading", { name: "A geomagnetic storm reshaped 20m FT8 activity" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement).toBe(chip);

@@ -1,9 +1,8 @@
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useMemo, useState, useSyncExternalStore } from "react";
 import type { Forecast, Forecasts } from "../api/forecasts";
 import { AppNav } from "../AppNav";
 import { bandColor, SERIES_COLORS } from "../statistics/palette";
 import { ChartCard, DataTable } from "../statistics/charts/ChartCard";
-import { BandActivityForecast } from "./BandActivityForecast";
 import { ConfidenceLegend } from "./ConfidenceStrip";
 import { ForecastControls } from "./ForecastControls";
 import { ForecastDetail } from "./ForecastDetail";
@@ -14,6 +13,12 @@ import { bandsIn, gridRows, targetKey } from "./rows";
 import { useBandForecasts, useStationForecast } from "./useForecasts";
 import "../statistics/statistics.css";
 import "./forecasts.css";
+
+const BandActivityForecast = lazy(() =>
+    import("./BandActivityForecast").then((module) => ({
+        default: module.BandActivityForecast,
+    })),
+);
 
 function subscribe(onChange: () => void): () => void {
     window.addEventListener("hashchange", onChange);
@@ -134,7 +139,11 @@ export function ForecastsView() {
                     <p className="chart-card__message">No band can be forecast yet. Forecasts need about a month of history; each band's reason is listed above.</p>
                 )}
 
-                {shownForecasts.length > 0 && <BandActivityForecast forecasts={shownForecasts} loading={bands.loading} />}
+                {shownForecasts.length > 0 && (
+                    <Suspense fallback={<p className="chart-card__message" role="status">Loading band activity forecast…</p>}>
+                        <BandActivityForecast forecasts={shownForecasts} loading={bands.loading} />
+                    </Suspense>
+                )}
 
                 {selected && <ForecastDetail forecast={selected} color={bandColor(selected.target.band ?? "")} loading={bands.loading} />}
             </div>

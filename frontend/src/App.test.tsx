@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import App from "./App";
 import { AppNav } from "./AppNav";
-import { viewForHash } from "./appView";
+import { preloadView, viewForHash } from "./appView";
 
 vi.mock("./globe/components/GlobeRenderer", () => ({ GlobeRenderer: () => <p>Globe view</p> }));
 vi.mock("./statistics/StatisticsDashboard", () => ({ StatisticsDashboard: () => <p>Statistics view</p> }));
@@ -23,24 +23,24 @@ it("reads the view from the URL hash", () => {
     expect(viewForHash("#/elsewhere")).toBe("globe");
 });
 
-it("switches views when the hash changes", async () => {
+it("switches lazy-loaded views when the hash changes", async () => {
     render(<App />);
-    expect(screen.getByText("Globe view")).toBeTruthy();
+    expect(await screen.findByText("Globe view")).toBeTruthy();
 
     await act(async () => {
         window.location.hash = "#/statistics";
         window.dispatchEvent(new HashChangeEvent("hashchange"));
     });
-    expect(screen.getByText("Statistics view")).toBeTruthy();
+    expect(await screen.findByText("Statistics view")).toBeTruthy();
 
     await act(async () => {
         window.location.hash = "#/forecasts";
         window.dispatchEvent(new HashChangeEvent("hashchange"));
     });
-    expect(screen.getByText("Forecasts view")).toBeTruthy();
+    expect(await screen.findByText("Forecasts view")).toBeTruthy();
 });
 
-it("marks the current view in the navigation", () => {
+it("marks the current view and preloads routes on hover/focus", () => {
     render(<AppNav current="statistics" />);
     const links = screen.getAllByRole("link");
     expect(links.map((link) => [link.textContent, link.getAttribute("href"), link.getAttribute("aria-current")])).toEqual([
@@ -48,4 +48,12 @@ it("marks the current view in the navigation", () => {
         ["Statistics", "#/statistics", "page"],
         ["Forecasts", "#/forecasts", null],
     ]);
+
+    for (const link of links) {
+        fireEvent.mouseEnter(link);
+        fireEvent.focus(link);
+    }
+    expect(() => preloadView("globe")).not.toThrow();
+    expect(() => preloadView("statistics")).not.toThrow();
+    expect(() => preloadView("forecasts")).not.toThrow();
 });

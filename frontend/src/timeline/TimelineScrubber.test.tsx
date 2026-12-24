@@ -171,7 +171,10 @@ describe("timeline scrubber", () => {
         const marker = screen.getByLabelText("Anomalies by time").querySelector("button")!;
         fireEvent.click(marker);
         fireEvent.click(screen.getByRole("button", { name: "Explain this: 10m FT8" }));
-        await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+        await act(async () => {
+            await import("../stories/StoryPanel");
+            await vi.advanceTimersByTimeAsync(0);
+        });
         expect(requestStory).toHaveBeenCalledWith({ anomaly_id: "o" }, false, expect.any(AbortSignal));
         expect(screen.getByRole("dialog", { name: "Story: 10m FT8" })).toBeTruthy();
 
