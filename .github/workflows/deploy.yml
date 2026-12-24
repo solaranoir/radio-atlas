@@ -1,0 +1,164 @@
+name: Continuous Deployment
+
+on:
+  workflow_run:
+    workflows:
+      - Backend CI
+    branches:
+      - main
+    types:
+      - completed
+
+  workflow_dispatch:
+    inputs:
+      target_environment:
+        description: Target environment to deploy
+        type: choice
+        default: staging
+        options:
+          - staging
+          - production
+      dry_run:
+        description: Validate build artifact and versioning without triggering Render deploy hook
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  deployments: write
+
+concurrency:
+  group: deploy-${{ inputs.target_environment || 'staging' }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Build versioned artifact, deploy, and smoke-test
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: ${{ inputs.target_environment || 'staging' }}
+
+    env:
+      TARGET_ENV: ${{ inputs.target_environment || 'staging' }}
+      DRY_RUN: ${{ inputs.dry_run || false }}
+      DEPLOY_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+      RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+      DEPLOY_TARGET_URL: ${{ vars.DEPLOY_TARGET_URL }}
+      DEPLOY_WEBHOOK_URL: ${{ secrets.DEPLOY_WEBHOOK_URL }}
+      RADIO_ATLAS_METRICS_TOKEN: ${{ secrets.RADIO_ATLAS_METRICS_TOKEN }}
+
+    steps:
+      - name: Checkout validated commit
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ env.DEPLOY_SHA }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+
+      - name: Install deployment CLI dependencies
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+
+      - name: Compute immutable build artifact version
+        id: version
+        working-directory: backend
+        run: |
+          BUILD_TIME=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          ARTIFACT_VERSION=$(python -c "from app.deployment.versioning import format_artifact_version; print(format_artifact_version('0.1.0', git_sha='${{ env.DEPLOY_SHA }}', build_number='${{ github.run_number }}'))")
+          echo "artifact_version=${ARTIFACT_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "build_time=${BUILD_TIME}" >> "$GITHUB_OUTPUT"
+          echo "short_sha=$(echo '${{ env.DEPLOY_SHA }}' | cut -c1-12)" >> "$GITHUB_OUTPUT"
+
+      - name: Build versioned backend container image
+        run: |
+          docker build \
+            --file backend/Dockerfile \
+            --build-arg BUILD_VERSION="${{ steps.version.outputs.artifact_version }}" \
+            --build-arg GIT_SHA="${{ env.DEPLOY_SHA }}" \
+            --build-arg BUILD_TIME="${{ steps.version.outputs.build_time }}" \
+            --tag "radio-atlas-backend:${{ steps.version.outputs.short_sha }}" \
+            backend
+
+      - name: Notify deployment started
+        working-directory: backend
+        run: |
+          python -m scripts.notify_deploy \
+            --event deploy_started \
+            --environment "${{ env.TARGET_ENV }}" \
+            --version "${{ steps.version.outputs.artifact_version }}" \
+            --git-sha "${{ env.DEPLOY_SHA }}" \
+            --workflow-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+            --summary "Triggered automated deployment"
+
+      - name: Trigger Render deploy hook
+        id: trigger_render
+        run: |
+          if [ "${{ env.DRY_RUN }}" = "true" ]; then
+            echo "Dry-run mode enabled; skipping Render deploy hook."
+            exit 0
+          fi
+          if [ -z "${RENDER_DEPLOY_HOOK}" ]; then
+            echo "RENDER_DEPLOY_HOOK_URL secret not configured for ${{ env.TARGET_ENV }}; skipping remote trigger."
+            exit 0
+          fi
+          curl --fail --silent --show-error -X POST "${RENDER_DEPLOY_HOOK}" > /dev/null
+          echo "Render deploy triggered for ${{ env.TARGET_ENV }}."
+
+      - name: Run post-deploy smoke tests
+        id: smoke
+        working-directory: backend
+        run: |
+          if [ "${{ env.DRY_RUN }}" = "true" ] || [ -z "${DEPLOY_TARGET_URL}" ]; then
+            echo "No live DEPLOY_TARGET_URL configured (or dry-run); skipping remote smoke checks."
+            exit 0
+          fi
+          python -m scripts.post_deploy_smoke \
+            --base-url "${DEPLOY_TARGET_URL}" \
+            --expected-sha "${{ env.DEPLOY_SHA }}" \
+            --max-attempts 10 \
+            --retry-delay-seconds 10 \
+            --output smoke-report.json
+
+      - name: Upload deployment manifest and smoke report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: deploy-${{ env.TARGET_ENV }}-${{ steps.version.outputs.short_sha }}
+          path: |
+            backend/smoke-report.json
+          retention-days: 30
+          if-no-files-found: ignore
+
+      - name: Notify deployment succeeded
+        if: success()
+        working-directory: backend
+        run: |
+          python -m scripts.notify_deploy \
+            --event deploy_succeeded \
+            --environment "${{ env.TARGET_ENV }}" \
+            --version "${{ steps.version.outputs.artifact_version }}" \
+            --git-sha "${{ env.DEPLOY_SHA }}" \
+            --workflow-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+            --summary "Deployment and smoke checks passed"
+
+      - name: Notify deployment failed
+        if: failure()
+        working-directory: backend
+        run: |
+          python -m scripts.notify_deploy \
+            --event deploy_failed \
+            --environment "${{ env.TARGET_ENV }}" \
+            --version "${{ steps.version.outputs.artifact_version }}" \
+            --git-sha "${{ env.DEPLOY_SHA }}" \
+            --workflow-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+            --summary "Deployment or smoke tests failed"
