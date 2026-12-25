@@ -309,7 +309,7 @@ input {
 }
 
 .panel-placeholder__text {
-    color: #6f879d;
+    color: #8faac2;
 
     font-size: 0.85rem;
     line-height: 1.5;
@@ -347,9 +347,8 @@ input {
 
   padding: 0.5rem 0.6rem;
 
-  border:
-    1px solid
-    rgba(148, 184, 216, 0.2);
+  /* At least 3:1 against the control and every surface it sits on (WCAG 1.4.11). */
+  border: 1px solid #5f7b96;
   border-radius: 0.4rem;
 
   color: #dce8f3;
@@ -561,6 +560,7 @@ select:focus-visible,
 /* Mobile */
 
 @media (max-width: 767px) {
+    /* One column. Previously a nested block kept the page at 100vh (#192). */
     .radio-atlas {
         grid-template-columns: minmax(0, 1fr);
         grid-template-rows:
@@ -569,7 +569,13 @@ select:focus-visible,
             auto
             auto
             auto;
-    .radio-atlas {
+        grid-template-areas:
+            "header"
+            "workspace"
+            "sidebar"
+            "right"
+            "bottom";
+
         height: auto;
         min-height: 100vh;
     }
@@ -579,12 +585,13 @@ select:focus-visible,
         min-height: auto;
         overflow: visible;
     }
-        grid-template-areas:
-            "header"
-            "workspace"
-            "sidebar"
-            "right"
-            "bottom";
+
+    /* Brand and navigation wrap at narrow widths instead of scrolling sideways. */
+    .radio-atlas__header {
+        flex-wrap: wrap;
+        gap: 0.5rem;
+
+        padding: 0.6rem 1rem;
     }
 }
 
@@ -816,4 +823,15 @@ select:focus-visible,
 
     color: #b4c6d8;
     font-size: 0.85rem;
+}
+
+/* Reduced motion (Phase 5 Story 1.4): set on <html> from the Animation
+   setting, or the system's reduced-motion preference when that's "System". */
+html[data-motion="reduced"] *,
+html[data-motion="reduced"] *::before,
+html[data-motion="reduced"] *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
 }
