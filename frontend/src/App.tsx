@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect } from "react";
 import { AppNav } from "./AppNav";
 import { SkipLink } from "./SkipLink";
+import { useAppMotion } from "./useAppMotion";
 import { useAppView, VIEW_TITLE, type AppView } from "./appView";
 
 const GlobeRenderer = lazy(() =>
@@ -47,6 +48,7 @@ function ViewLoadingFallback({ view }: { view: AppView }) {
 function App() {
     const view = useAppView();
     useEffect(() => { document.title = VIEW_TITLE[view]; }, [view]);
+    useAppMotion();
     return (
         <>
             <SkipLink />
