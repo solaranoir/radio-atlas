@@ -32,6 +32,8 @@ export default defineConfig({
             "**/dist/**",
             "tests/visual/**",
             "tests/e2e/**",
+            // Playwright's accessibility scans, run by `npm run test:a11y`.
+            "tests/a11y/**",
         ],
     },
 });
