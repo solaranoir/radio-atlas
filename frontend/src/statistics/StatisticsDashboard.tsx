@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { AppNav } from "../AppNav";
+import { CONTENT_ID } from "../SkipLink";
 import { bandSummary, bucketTimes } from "./aggregate";
 import { BandSections } from "./BandSections";
 import { formatCorrelation } from "./correlation";
@@ -49,7 +50,7 @@ export function StatisticsDashboard() {
                 <AppNav current="statistics" />
             </header>
 
-            <div className="statistics-dashboard__content">
+            <div className="statistics-dashboard__content" id={CONTENT_ID} tabIndex={-1}>
                 <div className="statistics-dashboard__intro">
                     <h1 className="statistics-dashboard__title">Statistics</h1>
                     <p className="statistics-dashboard__range" aria-live="polite">

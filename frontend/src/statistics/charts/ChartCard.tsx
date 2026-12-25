@@ -34,7 +34,8 @@ export function DataTable<Row>({ caption, columns, rows, rowKey }: {
     rowKey: (row: Row) => string;
 }) {
     return (
-        <div className="chart-table">
+        // Focusable so keyboard users can scroll a table wider than its card.
+        <div className="chart-table" role="region" aria-label={caption} tabIndex={0}>
             <table>
                 <caption className="visually-hidden">{caption}</caption>
                 <thead>

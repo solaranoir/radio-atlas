@@ -113,3 +113,9 @@ All ratios are against the chart surface `#0b1826`, a control (`#102132`), a sel
 2. **Story 1.3, screen reader:** A11Y-01, A11Y-04, A11Y-05 and A11Y-08.
 3. **Story 1.4, visual:** A11Y-06, A11Y-07, A11Y-10, A11Y-12 and A11Y-13, and confirm reduced motion everywhere.
 4. **Story 1.5, testing:** turn the scan into a gate that fails on any violation, then do manual keyboard-only and screen reader sessions and record what remains.
+
+## Progress
+
+| Story | Fixed | Notes |
+| --- | --- | --- |
+| 1.2 Keyboard (#190) | A11Y-02, A11Y-03, A11Y-09, A11Y-11 | **Globe:**<ul><li>visible key hints, linked to the globe with `aria-describedby`;</li><li>a centre marker shown while the globe has keyboard focus.</li></ul>**Statistics tables:** focusable, labelled scroll regions.<br>**Skip link:** "Skip to content" is the first Tab stop on every view. It moves focus without changing the hash route.<br>**Story panel:** checked that focus returns to the anomaly button.<br>**Also found and fixed:** Play/Pause lost keyboard focus after being pressed. It was briefly disabled while its request ran; it's now `aria-disabled` instead. `tests/e2e/keyboard.e2e.spec.ts` covers all of this. |

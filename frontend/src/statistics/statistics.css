@@ -458,6 +458,11 @@
     overflow: auto;
 }
 
+.chart-table:focus-visible {
+    outline: 2px solid #79c7ff;
+    outline-offset: 2px;
+}
+
 .chart-table table {
     width: 100%;
 
