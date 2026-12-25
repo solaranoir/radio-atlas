@@ -14,24 +14,32 @@ export interface ReplayViewState {
     observations: RadioObservation[];
     /** Loading observations from before the replay position after a seek. */
     loading: boolean;
+    /**
+     * The newest stream frame held more reports than the server sends (it
+     * sends the newest 500 of each frame's window, issue #106).
+     */
+    sampled: boolean;
     error: string | null;
     enter: (position: string) => void;
-    applyFrame: (observations: readonly RadioObservation[], position: string, speed: number) => void;
+    applyFrame: (observations: readonly RadioObservation[], position: string, speed: number, truncated?: boolean) => void;
     finishLoading: (error?: string) => void;
     exitToLive: () => void;
 }
 
-const LIVE = { mode: "live" as const, position: null, observations: [], loading: false, error: null };
+const LIVE = { mode: "live" as const, position: null, observations: [], loading: false, sampled: false, error: null };
 
 export const useReplayStore = create<ReplayViewState>((set) => ({
     ...LIVE,
-    enter: (position) => set({ mode: "replay", position, observations: [], loading: true, error: null }),
+    enter: (position) => set({ mode: "replay", position, observations: [], loading: true, sampled: false, error: null }),
     // Frames can land after a later one (the post-seek load races playback): never move back.
-    applyFrame: (observations, position, speed) => set((state) => {
+    applyFrame: (observations, position, speed, truncated) => set((state) => {
         if (state.mode !== "replay")
             return state;
-        const latest = state.position && timestampMicroseconds(state.position) > timestampMicroseconds(position) ? state.position : position;
-        return { position: latest, observations: mergeReplayObservations(state.observations, observations, latest, speed) };
+        const stale = state.position !== null && timestampMicroseconds(state.position) > timestampMicroseconds(position);
+        const latest = stale && state.position ? state.position : position;
+        // Only stream frames say whether they were cut; a late frame doesn't change it.
+        const sampled = truncated === undefined || stale ? state.sampled : truncated;
+        return { position: latest, sampled, observations: mergeReplayObservations(state.observations, observations, latest, speed) };
     }),
     finishLoading: (error) => set({ loading: false, error: error ?? null }),
     exitToLive: () => set(LIVE),

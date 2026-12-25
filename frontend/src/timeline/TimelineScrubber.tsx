@@ -21,6 +21,7 @@ export function TimelineScrubber() {
     const replayLoading = useReplayStore((state) => state.loading);
     const replayError = useReplayStore((state) => state.error);
     const replayCount = useReplayStore((state) => state.observations.length);
+    const replaySampled = useReplayStore((state) => state.sampled);
     const [expanded, setExpanded] = useState(false);
     const [story, setStory] = useState<{ anomaly: DetectedAnomaly; fraction: number } | null>(null);
     const dialog = useRef<HTMLDialogElement | null>(null);
@@ -194,6 +195,7 @@ export function TimelineScrubber() {
                     {timeline.replay && !timeline.streamConnected && <p role="status">{timeline.replay.state === "playing" ? "Buffering: reconnecting to replay…" : "Connecting replay… Play will be available when connected."}</p>}
                     {timeline.replay ? (<div className="timeline__notice timeline__replay-view">
                             <p>{replayLoading ? "Loading reports before the selected time…" : `The globe is showing ${replayCount.toLocaleString()} report${replayCount === 1 ? "" : "s"} from the ${formatWindowDuration(trailingWindow(timeline.replay.position, timeline.replay.speed))} before the replay time.`}</p>
+                            {replaySampled && !replayLoading && <p>Playback is moving through more reports than the globe can draw, so each step shows only the newest 500. Choose a slower speed to see them all.</p>}
                             {replayError && <p role="alert">{replayError}</p>}
                             <button className="secondary-button" type="button" disabled={timeline.seeking || timeline.controlling} onClick={timeline.goLive}>Return to live</button>
                         </div>) : <p className="timeline__notice">The globe shows live activity. Choose a replay time to show historical reports on the globe.</p>}

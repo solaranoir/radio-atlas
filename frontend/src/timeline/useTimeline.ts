@@ -78,6 +78,7 @@ export function useTimeline() {
                         position?: string;
                         state?: string;
                         observations?: unknown;
+                        truncated?: unknown;
                     };
                     if (frame.session_id !== replayId || !frame.position || !["paused", "playing", "completed"].includes(frame.state ?? "") || !session.current)
                         return;
@@ -88,7 +89,7 @@ export function useTimeline() {
                     if (busy.current || queued.current)
                         return;
                     if (Array.isArray(frame.observations))
-                        useReplayStore.getState().applyFrame(frame.observations as RadioObservation[], frame.position, session.current.speed);
+                        useReplayStore.getState().applyFrame(frame.observations as RadioObservation[], frame.position, session.current.speed, frame.truncated === true);
                     if (controlBusy.current)
                         return;
                     const updated = { ...session.current, position: frame.position, state: frame.state as ReplaySession["state"] };
