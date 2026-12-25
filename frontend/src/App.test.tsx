@@ -26,18 +26,22 @@ it("reads the view from the URL hash", () => {
 it("switches lazy-loaded views when the hash changes", async () => {
     render(<App />);
     expect(await screen.findByText("Globe view")).toBeTruthy();
+    expect(document.title).toBe("Globe · Radio Atlas");
+    expect(screen.getByRole("link", { name: "Skip to content" })).toBeTruthy();
 
     await act(async () => {
         window.location.hash = "#/statistics";
         window.dispatchEvent(new HashChangeEvent("hashchange"));
     });
     expect(await screen.findByText("Statistics view")).toBeTruthy();
+    expect(document.title).toBe("Statistics · Radio Atlas");
 
     await act(async () => {
         window.location.hash = "#/forecasts";
         window.dispatchEvent(new HashChangeEvent("hashchange"));
     });
     expect(await screen.findByText("Forecasts view")).toBeTruthy();
+    expect(document.title).toBe("Forecasts · Radio Atlas");
 });
 
 it("marks the current view and preloads routes on hover/focus", () => {

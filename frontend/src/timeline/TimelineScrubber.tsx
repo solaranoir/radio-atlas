@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
-import { formatTimelineTime, formatWindowDuration } from "./presentation";
+import { formatTimelineTime, formatWindowDuration, replayAnnouncement } from "./presentation";
 import { positionAt, positionFraction, SLIDER_STEPS, timestampMicroseconds, zoomRange } from "./time";
 import { useTimeline } from "./useTimeline";
 import { trailingWindow } from "../replay/replayBuffer";
@@ -138,7 +138,7 @@ export function TimelineScrubber() {
                     </div>
                     <figure className="timeline__figure">
                         <figcaption><strong>Reception reports over time</strong><span>Highest interval: {peakCount.toLocaleString()} reports</span></figcaption>
-                        <div ref={measureLane} className="timeline__anomaly-lane" aria-label="Anomalies by time">
+                        <div ref={measureLane} className="timeline__anomaly-lane" role="group" aria-label="Anomalies by time">
                             {anomalyGroups.map((group) => {
                 const top = severityStyle(group.anomalies[0].severity);
                 const current = Boolean(timeline.replay) && activeAt(group.anomalies, position).length > 0;
@@ -167,7 +167,7 @@ export function TimelineScrubber() {
                                 <line className="timeline__cursor" x1={positionFraction(range, position) * 1000} x2={positionFraction(range, position) * 1000} y1="0" y2="100"/>
                             </svg>
                         </div>
-                        <div className="timeline__axis" aria-label="Time axis in UTC">
+                        <div className="timeline__axis" role="group" aria-label="Time axis in UTC">
                             {[0, 2500, 5000, 7500, 10000].map((step) => <time key={step} dateTime={positionAt(range, step)}>{formatTimelineTime(positionAt(range, step), true)}</time>)}
                         </div>
                         <div className="timeline__legend"><span><i className="timeline__swatch"/>Reports</span><span><i className="timeline__swatch timeline__swatch--event"/>Busy periods</span><span><i className="timeline__swatch timeline__swatch--position"/>Selected time</span><span><i className="timeline__swatch timeline__swatch--anomaly"/>Anomalies (size and color by severity)</span></div>
@@ -180,7 +180,7 @@ export function TimelineScrubber() {
                     </div>
                     <label htmlFor={`${labelId}-position`}>Choose a replay time</label>
                     <input id={`${labelId}-position`} type="range" min="0" max={SLIDER_STEPS} step="1" value={Math.round(positionFraction(range, position) * SLIDER_STEPS)} aria-valuetext={`${formatTimelineTime(position)} UTC`} aria-describedby={descriptionId} onChange={(event) => timeline.seek(positionAt(range, Number(event.target.value)))}/>
-                    <div className="timeline__actions" aria-label="Replay controls">
+                    <div className="timeline__actions" role="group" aria-label="Replay controls">
                         <button className="secondary-button" type="button" disabled={timeline.controlling} onClick={() => timeline.seek(range.start_time)}>Beginning</button>
                         <button className="secondary-button" type="button" disabled={!timeline.replay || timeline.seeking || !timeline.streamConnected || timeline.replay.state === "completed"} aria-disabled={timeline.controlling || undefined} onClick={() => { if (!timeline.controlling) void timeline.control(timeline.replay?.state === "playing" ? "pause" : "play"); }}>{timeline.replay?.state === "playing" ? "Pause" : "Play"}</button>
                         <button className="secondary-button" type="button" disabled={timeline.controlling} onClick={() => timeline.seek(range.end_time)}>End</button>
@@ -190,7 +190,9 @@ export function TimelineScrubber() {
                         </select>
                     </div>
                     <p id={descriptionId} className="timeline__guidance">Drag the slider or use arrow keys to choose when replay starts. Home selects the beginning; End selects the end. Then press Play to advance the timeline.</p>
-                    <p role="status" aria-live="polite">{timeline.seeking ? "Setting replay time…" : timeline.replay ? `${timeline.replay.state === "playing" ? "Playing" : "Replay time set to"} ${formatTimelineTime(timeline.replay.position)} UTC${timeline.replay.state === "completed" ? " · end of history" : ""}` : "Choose a time to enable Play."}</p>
+                    <p>{timeline.seeking ? "Setting replay time…" : timeline.replay ? `${timeline.replay.state === "playing" ? "Playing" : "Replay time set to"} ${formatTimelineTime(timeline.replay.position)} UTC${timeline.replay.state === "completed" ? " · end of history" : ""}` : "Choose a time to enable Play."}</p>
+                    {/* Announced on changes of state only: the visible line above changes with every frame while playing. */}
+                    <p className="visually-hidden" role="status" aria-live="polite">{replayAnnouncement(timeline.seeking, timeline.replay)}</p>
                     {timeline.seekError && <p role="alert">{timeline.seekError} <button className="secondary-button" type="button" onClick={() => timeline.seek(position)}>Retry seek</button></p>}
                     {timeline.replay && !timeline.streamConnected && <p role="status">{timeline.replay.state === "playing" ? "Buffering: reconnecting to replay…" : "Connecting replay… Play will be available when connected."}</p>}
                     {timeline.replay ? (<div className="timeline__notice timeline__replay-view">
