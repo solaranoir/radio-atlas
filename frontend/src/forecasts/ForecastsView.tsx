@@ -1,6 +1,7 @@
 import { lazy, Suspense, useMemo, useState, useSyncExternalStore } from "react";
 import type { Forecast, Forecasts } from "../api/forecasts";
 import { AppNav } from "../AppNav";
+import { CONTENT_ID } from "../SkipLink";
 import { bandColor, SERIES_COLORS } from "../statistics/palette";
 import { ChartCard, DataTable } from "../statistics/charts/ChartCard";
 import { ConfidenceLegend } from "./ConfidenceStrip";
@@ -97,7 +98,7 @@ export function ForecastsView() {
                 <AppNav current="forecasts" />
             </header>
 
-            <div className="statistics-dashboard__content">
+            <div className="statistics-dashboard__content" id={CONTENT_ID} tabIndex={-1}>
                 <div className="statistics-dashboard__intro">
                     <h1 className="statistics-dashboard__title">Forecasts</h1>
                     <p className={stale ? "statistics-dashboard__range is-stale" : "statistics-dashboard__range"} aria-live="polite">

@@ -1,6 +1,8 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { AppNav } from "./AppNav";
-import { useAppView, type AppView } from "./appView";
+import { SkipLink } from "./SkipLink";
+import { useAppMotion } from "./useAppMotion";
+import { useAppView, VIEW_TITLE, type AppView } from "./appView";
 
 const GlobeRenderer = lazy(() =>
     import("./globe/components/GlobeRenderer").then((module) => ({
@@ -45,14 +47,19 @@ function ViewLoadingFallback({ view }: { view: AppView }) {
 
 function App() {
     const view = useAppView();
+    useEffect(() => { document.title = VIEW_TITLE[view]; }, [view]);
+    useAppMotion();
     return (
-        <Suspense fallback={<ViewLoadingFallback view={view} />}>
-            {view === "statistics"
-                ? <StatisticsDashboard />
-                : view === "forecasts"
-                    ? <ForecastsView />
-                    : <GlobeRenderer />}
-        </Suspense>
+        <>
+            <SkipLink />
+            <Suspense fallback={<ViewLoadingFallback view={view} />}>
+                {view === "statistics"
+                    ? <StatisticsDashboard />
+                    : view === "forecasts"
+                        ? <ForecastsView />
+                        : <GlobeRenderer />}
+            </Suspense>
+        </>
     );
 }
 

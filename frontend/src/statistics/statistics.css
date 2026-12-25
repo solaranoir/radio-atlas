@@ -113,7 +113,8 @@
 }
 
 .dashboard-filters input.filter-control__select::placeholder {
-    color: #6f879d;
+    /* 4.5:1 on the control background (WCAG 1.4.3). */
+    color: #8faac2;
 }
 
 .dashboard-filters__refresh {
@@ -348,7 +349,7 @@
 .chart__axis-title {
     fill: var(--ink-secondary);
 
-    font-size: 11px;
+    font-size: 0.6875rem;
     font-variant-numeric: tabular-nums;
 }
 
@@ -356,7 +357,7 @@
 .chart__value {
     fill: var(--ink-primary);
 
-    font-size: 12px;
+    font-size: 0.75rem;
     font-variant-numeric: tabular-nums;
 }
 
@@ -456,6 +457,11 @@
     max-height: 22rem;
 
     overflow: auto;
+}
+
+.chart-table:focus-visible {
+    outline: 2px solid #79c7ff;
+    outline-offset: 2px;
 }
 
 .chart-table table {

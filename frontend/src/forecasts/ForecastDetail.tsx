@@ -39,6 +39,7 @@ export function ForecastDetail({ forecast, color, loading }: { forecast: Forecas
                 <ChartCard
                     id={`forecast-chance-${id}`}
                     title="Chance of opening, by hour"
+                    headingLevel={3}
                     subtitle="Dashed line: 50%. Line under each hour: confidence."
                     loading={loading}
                     error={null}
@@ -50,6 +51,7 @@ export function ForecastDetail({ forecast, color, loading }: { forecast: Forecas
                 <ChartCard
                     id={`forecast-reports-${id}`}
                     title="Expected reports, with range"
+                    headingLevel={3}
                     subtitle={coverage
                         ? `Shaded: the range holds ${formatPercent(coverage)} of outcomes. Dashed: "open".`
                         : "This forecast has no range."}

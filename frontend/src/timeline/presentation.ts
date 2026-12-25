@@ -18,3 +18,16 @@ export function formatWindowDuration(range: TimelineRange): string {
     const value = Math.round(seconds / size * 10) / 10;
     return `${value.toLocaleString()} ${label}${value === 1 ? "" : "s"}`;
 }
+
+/** What screen readers hear about replay: state changes, never each new position. */
+export function replayAnnouncement(seeking: boolean, replay: { state: string; position: string; speed: number } | null): string {
+    if (seeking)
+        return "Moving the replay time…";
+    if (!replay)
+        return "";
+    if (replay.state === "playing")
+        return `Playing at ${replay.speed === 1 ? "real time" : replay.speed === 60 ? "1 minute per second" : replay.speed === 3600 ? "1 hour per second" : `${replay.speed} times speed`}.`;
+    if (replay.state === "completed")
+        return "Replay reached the end of history.";
+    return `Ready to play from ${formatTimelineTime(replay.position)} UTC.`;
+}

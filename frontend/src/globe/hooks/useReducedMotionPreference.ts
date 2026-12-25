@@ -26,12 +26,17 @@ export function useReducedMotionPreference(): boolean {
     setSystemPrefersReducedMotion,
   ] = useState(
     () =>
-      window.matchMedia(
+      window.matchMedia?.(
         REDUCED_MOTION_QUERY,
-      ).matches,
+      ).matches ?? false,
   );
 
   useEffect(() => {
+    // Not every environment has matchMedia (jsdom, for one): assume no preference.
+    if (typeof window.matchMedia !== "function") {
+      return;
+    }
+
     const mediaQuery =
       window.matchMedia(
         REDUCED_MOTION_QUERY,

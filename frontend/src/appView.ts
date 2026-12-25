@@ -43,3 +43,10 @@ export function preloadView(view: AppView): void {
         void import("./globe/components/GlobeRenderer");
     }
 }
+
+/** The browser tab and history title for each view (WCAG 2.4.2). */
+export const VIEW_TITLE: Record<AppView, string> = {
+    globe: "Globe · Radio Atlas",
+    statistics: "Statistics · Radio Atlas",
+    forecasts: "Forecasts · Radio Atlas",
+};

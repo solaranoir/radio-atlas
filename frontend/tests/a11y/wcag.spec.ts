@@ -5,12 +5,12 @@ import { mockForecasts, mockStories, STORY } from "../e2e/helpers/mockAi";
 import { mockBackend } from "../e2e/helpers/mockBackend";
 
 /**
- * The automated part of the accessibility audit (Phase 5 Story 1.1).
+ * Automated WCAG 2.2 A/AA conformance (Phase 5 Stories 1.1 and 1.5).
  *
- * Scans every view and the main interactive states with axe-core against
- * WCAG 2.2 A and AA, and writes each state's violations to
- * test-results/a11y/<state>.json. It records findings without failing:
- * docs/accessibility/Accessibility_Audit.md lists and prioritises them.
+ * Scans every view and the main interactive states with axe-core and fails
+ * on any violation. Each state's results are also written to
+ * test-results/a11y/<state>.json, with the checks axe couldn't decide
+ * ("incomplete"), for review. See docs/accessibility/Accessibility_Conformance.md.
  */
 
 const WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
@@ -30,9 +30,10 @@ async function scan(page: Page, state: string): Promise<void> {
     mkdirSync(OUT, { recursive: true });
     writeFileSync(`${OUT}/${state}.json`, JSON.stringify({ state, url: page.url(), violations, incomplete }, null, 2));
     test.info().annotations.push({ type: "violations", description: `${state}: ${violations.map((v) => `${v.id}×${v.nodes.length}`).join(", ") || "none"}` });
+    expect.soft(violations, `WCAG violations in ${state}`).toEqual([]);
 }
 
-test.describe("accessibility audit", () => {
+test.describe("WCAG conformance", () => {
     test("globe, timeline and replay", async ({ page }) => {
         await mockBackend(page);
         await page.goto("/");
@@ -84,8 +85,8 @@ test.describe("accessibility audit", () => {
         await scan(page, "forecasts-table");
     });
 
-    // WCAG 1.4.10 (reflow at 320 CSS px) and 1.4.4 (text at 200%): record any
-    // horizontal page overflow per view. Recorded, not asserted, like the scans.
+    // WCAG 1.4.10 (reflow at 320 CSS px) and 1.4.4 (text at 200%): no view may
+    // scroll sideways.
     test("reflow at 320 px and text at 200%", async ({ page }) => {
         await mockBackend(page);
         await mockForecasts(page);
@@ -106,5 +107,10 @@ test.describe("accessibility audit", () => {
         mkdirSync(OUT, { recursive: true });
         writeFileSync(`${OUT}/reflow.json`, JSON.stringify(results, null, 2));
         test.info().annotations.push({ type: "overflow", description: JSON.stringify(results) });
+        expect(results).toEqual({
+            globe: { reflow: 0, text200: 0 },
+            statistics: { reflow: 0, text200: 0 },
+            forecasts: { reflow: 0, text200: 0 },
+        });
     });
 });
