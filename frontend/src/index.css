@@ -835,3 +835,15 @@ html[data-motion="reduced"] *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
 }
+
+/* Date fields: focus can move to the browser's own calendar button inside the
+   field. The field then matches only :focus-within, so nothing drew a ring.
+   color-scheme: dark gives that button a light icon on the dark control. */
+input[type="date"].filter-control__select {
+    color-scheme: dark;
+}
+
+input[type="date"].filter-control__select:focus-within {
+    outline: 2px solid #79c7ff;
+    outline-offset: 2px;
+}
