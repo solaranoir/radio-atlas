@@ -178,6 +178,8 @@ export function GlobeRenderer() {
         <GlobeLayout
             header={
                 <div className="app-brand">
+                    {/* Every view has an h1; this one's is for screen readers. */}
+                    <h1 className="visually-hidden">Globe</h1>
                     <div className="app-brand__title">SolaraSphere</div>
 
                     <div className="app-brand__subtitle">Radio Atlas</div>

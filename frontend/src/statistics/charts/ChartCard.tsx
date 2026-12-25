@@ -72,6 +72,8 @@ interface ChartCardProps {
     children: ReactNode;
     /** Span the full dashboard width. */
     wide?: boolean;
+    /** 3 when the card sits under another h2, such as a forecast's detail. */
+    headingLevel?: 2 | 3;
 }
 
 /**
@@ -80,7 +82,8 @@ interface ChartCardProps {
  * While reloading, the previous chart stays at reduced opacity (no skeleton,
  * no layout jump). A failed reload keeps the old chart under the error.
  */
-export function ChartCard({ id, title, subtitle, legend, loading, error, empty, table, children, wide = false }: ChartCardProps) {
+export function ChartCard({ id, title, subtitle, legend, loading, error, empty, table, children, wide = false, headingLevel = 2 }: ChartCardProps) {
+    const Heading = headingLevel === 3 ? "h3" : "h2";
     const [showTable, setShowTable] = useState(false);
     const headingId = `${id}-title`;
     const hasContent = empty === null;
@@ -88,7 +91,7 @@ export function ChartCard({ id, title, subtitle, legend, loading, error, empty, 
         <section className={wide ? "chart-card chart-card--wide" : "chart-card"} aria-labelledby={headingId} aria-busy={loading}>
             <header className="chart-card__header">
                 <div>
-                    <h2 id={headingId} className="chart-card__title">{title}</h2>
+                    <Heading id={headingId} className="chart-card__title">{title}</Heading>
                     {subtitle && <p className="chart-card__subtitle">{subtitle}</p>}
                 </div>
                 {hasContent && (

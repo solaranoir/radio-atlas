@@ -88,6 +88,13 @@ jobs:
         env:
           HOME: /root
 
+      # WCAG 2.2 A/AA: axe scans of every view, keyboard traversal and reflow
+      # (Phase 5 Story 1.5). Fails on any violation.
+      - name: Accessibility conformance tests
+        run: npm run test:a11y -- --retries=0
+        env:
+          HOME: /root
+
       - name: Upload Playwright results on failure
         if: failure()
         uses: actions/upload-artifact@v4
