@@ -120,6 +120,9 @@ describe("timeline scrubber", () => {
         await act(async () => { await vi.advanceTimersByTimeAsync(150); });
         expect(useReplayStore.getState().mode).toBe("replay");
         expect(screen.getByText(/showing 1 report from the 15 minutes before the replay time/)).toBeTruthy();
+        expect(screen.queryByText(/each step shows only the newest 500/)).toBeNull();
+        act(() => useReplayStore.getState().applyFrame([], "2027-01-01T00:00:00Z", 3600, true));
+        expect(screen.getByText(/each step shows only the newest 500\. Choose a slower speed to see them all\./)).toBeTruthy();
         fireEvent.click(screen.getByRole("button", { name: "Return to live" }));
         expect(useReplayStore.getState().mode).toBe("live");
         expect(screen.getByText(/The globe shows live activity/)).toBeTruthy();

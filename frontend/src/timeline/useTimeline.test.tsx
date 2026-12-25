@@ -146,8 +146,8 @@ async function seekTo(result: { current: ReturnType<typeof useTimeline> }, posit
     act(() => result.current.seek(position));
     await act(async () => { await vi.advanceTimersByTimeAsync(150); });
 }
-function frame(position: string, observations: unknown[], state = "playing") {
-    return { data: JSON.stringify({ type: "observations", session_id: "session", position, state, observations }) };
+function frame(position: string, observations: unknown[], state = "playing", truncated = false) {
+    return { data: JSON.stringify({ type: "observations", session_id: "session", position, state, observations, truncated }) };
 }
 it("loads reports from the trailing window before a confirmed seek", async () => {
     vi.mocked(fetchObservationWindow).mockResolvedValue([observationFixture(2, "2026-01-01T00:29:00Z"), observationFixture(1, "2026-01-01T00:20:00Z")]);
@@ -173,6 +173,17 @@ it("adds stream frame reports to the globe buffer and drops stale ones", async (
     expect(view.position).toBe("2026-01-01T00:50:00Z");
     expect(view.observations.map((o) => o.id)).toEqual([6]);
     expect(result.current.position).toBe("2026-01-01T00:50:00Z");
+});
+it("records when the server cut a frame to its newest reports", async () => {
+    const { result } = renderHook(useTimeline);
+    await act(async () => { });
+    await seekTo(result, "2026-01-01T00:30:00Z");
+    const socket = ReplaySocketFixture.instances[0];
+    await act(async () => { await result.current.control("play"); });
+    act(() => socket.onmessage?.(frame("2026-01-01T01:30:00Z", [observationFixture(5, "2026-01-01T01:29:59Z")], "playing", true)));
+    expect(useReplayStore.getState().sampled).toBe(true);
+    act(() => socket.onmessage?.(frame("2026-01-01T01:31:00Z", [observationFixture(6, "2026-01-01T01:30:30Z")])));
+    expect(useReplayStore.getState().sampled).toBe(false);
 });
 it("ignores frame reports while a newer seek is pending", async () => {
     const { result } = renderHook(useTimeline);
