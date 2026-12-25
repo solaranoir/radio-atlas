@@ -45,6 +45,7 @@ export function LayerControls({ onVisibilityChange }: LayerControlsProps) {
     return (
           <div
             className="layer-controls"
+            role="group"
             aria-label="Layers"
           >
             <div

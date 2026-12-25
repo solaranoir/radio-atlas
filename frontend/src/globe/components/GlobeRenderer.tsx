@@ -1,5 +1,6 @@
 import { useDeferredValue, useMemo, useRef } from "react";
 import { CONTENT_ID } from "../../SkipLink";
+import { GlobeReportsTable } from "./GlobeReportsTable";
 import { GlobeAnomalyOverlay } from "../../anomalies/GlobeAnomalyOverlay";
 import { useGlobeAnomalies } from "../../anomalies/useGlobeAnomalies";
 import { globeSource } from "../../replay/globeSource";
@@ -248,6 +249,7 @@ export function GlobeRenderer() {
                         observationCount={filteredObservations.length}
                         anomalyCount={globeAnomalies.active.length}
                     />
+                    <GlobeReportsTable observations={filteredObservations} />
                     <NextHoursCard band={filters.band} mode={filters.mode} />
                 </>
             }
