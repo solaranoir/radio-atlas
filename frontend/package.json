@@ -13,6 +13,7 @@
     "test:ci": "vitest run --coverage --coverage.include=src/timeline/** --coverage.include=src/api/timeline.ts --coverage.include=src/api/replay.ts --coverage.include=src/api/observations.ts --coverage.include=src/replay/** --coverage.include=src/anomalies/** --coverage.include=src/api/anomalies.ts --coverage.include=src/statistics/** --coverage.include=src/api/statistics.ts --coverage.include=src/App.tsx --coverage.include=src/AppNav.tsx --coverage.include=src/appView.ts --coverage.include=src/forecasts/** --coverage.include=src/api/forecasts.ts --coverage.include=src/stories/** --coverage.include=src/api/qsoStories.ts --coverage.exclude=src/forecasts/testFixtures.ts --coverage.exclude=src/stories/testFixtures.ts --coverage.exclude=src/statistics/testFixtures.ts --coverage.exclude=src/anomalies/testFixtures.ts --coverage.exclude=src/timeline/testFixtures.ts --coverage.thresholds.lines=85 --coverage.thresholds.functions=85 --coverage.thresholds.statements=85",
     "test:visual": "playwright test tests/visual",
     "test:visual:update": "playwright test tests/visual --update-snapshots",
+    "test:a11y": "playwright test tests/a11y",
     "test:e2e": "playwright test tests/e2e",
     "test:e2e:debug": "playwright test tests/e2e --debug",
     "perf:bundle": "node scripts/analyze-bundle.mjs",
@@ -25,6 +26,7 @@
     "zustand": "^5.0.15"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.63.0",
     "@testing-library/dom": "^10.4.1",
