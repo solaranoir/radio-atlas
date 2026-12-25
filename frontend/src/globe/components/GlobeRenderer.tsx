@@ -1,4 +1,5 @@
 import { useDeferredValue, useMemo, useRef } from "react";
+import { CONTENT_ID } from "../../SkipLink";
 import { GlobeAnomalyOverlay } from "../../anomalies/GlobeAnomalyOverlay";
 import { useGlobeAnomalies } from "../../anomalies/useGlobeAnomalies";
 import { globeSource } from "../../replay/globeSource";
@@ -216,12 +217,19 @@ export function GlobeRenderer() {
                 <>
                     <div
                         ref={containerRef}
+                        id={CONTENT_ID}
                         className="globe-container"
                         tabIndex={0}
                         role="application"
                         aria-label="Interactive radio weather globe"
+                        aria-describedby="globe-keys"
                         onKeyDown={handleGlobeKeyDown}
                     />
+                    {/* Enter selects what's under this marker, so show it while the globe has focus. */}
+                    <div className="globe-reticle" aria-hidden="true" />
+                    <p id="globe-keys" className="globe-keys">
+                        <span>Keyboard:</span> arrow keys rotate · <kbd>+</kbd> <kbd>−</kbd> zoom · <kbd>Enter</kbd> selects the path at the centre marker · <kbd>Esc</kbd> clears
+                    </p>
 
                     {anomaliesVisible && (
                         <GlobeAnomalyOverlay

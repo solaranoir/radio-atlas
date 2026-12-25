@@ -120,7 +120,9 @@ it("locks the controls while a play request is in flight, then offers Pause", as
     await act(async () => { fireEvent.click(button("Play")); });
 
     expect(updateReplaySession).toHaveBeenCalledTimes(1);
-    expect(button("Play").disabled).toBe(true);
+    // Play stays focusable (a disabled button would drop keyboard focus) but is marked busy.
+    expect(button("Play").disabled).toBe(false);
+    expect(button("Play").getAttribute("aria-disabled")).toBe("true");
     expect(button("Beginning").disabled).toBe(true);
     expect(button("End").disabled).toBe(true);
     expect(speed().disabled).toBe(true);
@@ -133,6 +135,7 @@ it("locks the controls while a play request is in flight, then offers Pause", as
     await act(async () => { play.resolve({ ...replayFixture, state: "playing" }); });
 
     expect(button("Pause").disabled).toBe(false);
+    expect(button("Pause").hasAttribute("aria-disabled")).toBe(false);
     expect(button("Beginning").disabled).toBe(false);
 });
 

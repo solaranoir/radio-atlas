@@ -1,5 +1,6 @@
 import { lazy, Suspense } from "react";
 import { AppNav } from "./AppNav";
+import { SkipLink } from "./SkipLink";
 import { useAppView, type AppView } from "./appView";
 
 const GlobeRenderer = lazy(() =>
@@ -46,13 +47,16 @@ function ViewLoadingFallback({ view }: { view: AppView }) {
 function App() {
     const view = useAppView();
     return (
-        <Suspense fallback={<ViewLoadingFallback view={view} />}>
-            {view === "statistics"
-                ? <StatisticsDashboard />
-                : view === "forecasts"
-                    ? <ForecastsView />
-                    : <GlobeRenderer />}
-        </Suspense>
+        <>
+            <SkipLink />
+            <Suspense fallback={<ViewLoadingFallback view={view} />}>
+                {view === "statistics"
+                    ? <StatisticsDashboard />
+                    : view === "forecasts"
+                        ? <ForecastsView />
+                        : <GlobeRenderer />}
+            </Suspense>
+        </>
     );
 }
 
